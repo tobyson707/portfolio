@@ -591,19 +591,38 @@ export default function Works({ lang, innerRef }: { lang: 'en'; innerRef: Ref<HT
     }
   }, [])
 
-  useMotionValueEvent(scrollYProgress, 'change', checkCardIntersection)
+  // Measure only after Framer Motion has written the track's new translateX to the DOM.
+  // Scroll / progress events fire before that write, so measuring synchronously read the card's
+  // previous position: after a jump (nav link, hash, fling) with no follow-up scroll event the cue
+  // stayed visible with pointer-events enabled and swallowed taps on the project rows beneath it.
+  // A coalesced double rAF lands after the motion frame that applies the transform.
+  const cueCheckRafRef = useRef<number | null>(null)
+  const scheduleCardCheck = useCallback(() => {
+    if (cueCheckRafRef.current !== null) return
+    cueCheckRafRef.current = requestAnimationFrame(() => {
+      cueCheckRafRef.current = requestAnimationFrame(() => {
+        cueCheckRafRef.current = null
+        checkCardIntersection()
+      })
+    })
+  }, [checkCardIntersection])
+
+  useMotionValueEvent(scrollYProgress, 'change', scheduleCardCheck)
 
   useEffect(() => {
     checkCardIntersection()
-    const rafId = requestAnimationFrame(checkCardIntersection)
-    window.addEventListener('scroll', checkCardIntersection, { passive: true })
-    window.addEventListener('resize', checkCardIntersection)
+    scheduleCardCheck()
+    window.addEventListener('scroll', scheduleCardCheck, { passive: true })
+    window.addEventListener('resize', scheduleCardCheck)
     return () => {
-      cancelAnimationFrame(rafId)
-      window.removeEventListener('scroll', checkCardIntersection)
-      window.removeEventListener('resize', checkCardIntersection)
+      if (cueCheckRafRef.current !== null) {
+        cancelAnimationFrame(cueCheckRafRef.current)
+        cueCheckRafRef.current = null
+      }
+      window.removeEventListener('scroll', scheduleCardCheck)
+      window.removeEventListener('resize', scheduleCardCheck)
     }
-  }, [checkCardIntersection])
+  }, [checkCardIntersection, scheduleCardCheck])
 
   // WORKS title fades out progressively as user scrolls toward Contact
   const worksTitleOpacity = useTransform(scrollYProgress, [0.75, 0.96], [1, 0])
