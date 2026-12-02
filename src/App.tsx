@@ -1,6 +1,6 @@
 import React, { Suspense, useRef, useEffect, useState } from 'react'
 import { Canvas } from '@react-three/fiber'
-import { motion, AnimatePresence, useScroll, useTransform, useReducedMotion, type MotionValue } from 'framer-motion'
+import { motion, AnimatePresence, useScroll, useTransform, useReducedMotion, type MotionValue, type MotionStyle } from 'framer-motion'
 import * as THREE from 'three'
 import Scene from './scene/Scene'
 import Resume from './ui/Resume'
@@ -63,7 +63,17 @@ function Backdrop() {
   )
 }
 
-function Hero({ cueOpacity }: { cueOpacity: MotionValue<number> }) {
+function Hero({
+  cueOpacity,
+  isStatic = false,
+  backdrop,
+}: {
+  cueOpacity?: MotionValue<number>
+  /** Quick mode: no scroll-linked fade / drift, the hero simply sits there */
+  isStatic?: boolean
+  /** Rendered behind the hero text (Quick mode: still render of the 3D character) */
+  backdrop?: React.ReactNode
+}) {
   const heroContent = useContentStore((s) => s.site.hero)
   const heroRef = useRef<HTMLElement>(null)
   const shouldReduceMotion = useReducedMotion()
@@ -92,16 +102,18 @@ function Hero({ cueOpacity }: { cueOpacity: MotionValue<number> }) {
 
   const heroTextPointerEvents = useTransform(heroTextOpacity, (v) => (v < 0.05 ? 'none' : 'auto'))
 
+  const textStyle = isStatic
+    ? undefined
+    : { opacity: heroTextOpacity, y: heroTextY, pointerEvents: heroTextPointerEvents }
+  const cueStyle = isStatic || !cueOpacity ? undefined : { opacity: cueOpacity }
+
   return (
     <section className="hero" id="home" ref={heroRef}>
+      {backdrop}
       {/* Scroll-faded Hero Text Layer (Cinematic fade & subtle upward translation) */}
       <motion.div
         className="hero-text-container"
-        style={{
-          opacity: heroTextOpacity,
-          y: heroTextY,
-          pointerEvents: heroTextPointerEvents,
-        }}
+        style={textStyle}
       >
         {/* 巨大层叠艺术字体：TOBI + 身份标签，XP + I MAKE STUFF... (Hero Foreground Layer - Desktop & Tablet) */}
         <div className="hero-giant-typography hero-desktop-only" aria-hidden="true">
@@ -158,14 +170,14 @@ function Hero({ cueOpacity }: { cueOpacity: MotionValue<number> }) {
       {/* 底部居中局域暗色渐变（提升 SCROLL 指示器在深色角色与背景上的对比度与易读性） */}
       <motion.div
         className="hero-scroll-gradient hero-desktop-only"
-        style={{ opacity: cueOpacity }}
+        style={cueStyle}
         aria-hidden="true"
       />
 
       {/* 底部居中精致滚动指示器 (Desktop & Tablet) */}
       <motion.div
         className="scroll-cue hero-desktop-only"
-        style={{ opacity: cueOpacity }}
+        style={cueStyle}
         onClick={() => {
           scrollToWorks()
         }}
@@ -185,11 +197,7 @@ function Hero({ cueOpacity }: { cueOpacity: MotionValue<number> }) {
       <div className="hero-mobile-layout">
         <motion.div
           className="hero-mobile-branding"
-          style={{
-            opacity: heroTextOpacity,
-            y: heroTextY,
-            pointerEvents: heroTextPointerEvents,
-          }}
+          style={textStyle}
         >
           <h1 className="hero-mobile-title">
             TOBI <span className="hero-mobile-orange">XP</span>
@@ -200,7 +208,7 @@ function Hero({ cueOpacity }: { cueOpacity: MotionValue<number> }) {
         </motion.div>
         <motion.div
           className="hero-mobile-scroll-cue"
-          style={{ opacity: cueOpacity }}
+          style={cueStyle}
           aria-hidden="true"
         >
           <span className="hero-mobile-swipe-label">SWIPE</span>
@@ -223,11 +231,34 @@ function Hero({ cueOpacity }: { cueOpacity: MotionValue<number> }) {
   )
 }
 
+// 首屏装饰：发丝内框 + 四角定位标 + 角标元数据 + 左上角主品牌 xp.png 徽标
+// Full: fixed over the 3D scene and faded out on scroll. Quick: part of the hero, scrolls away with it.
+function HeroChrome({ style, isStatic = false }: { style?: MotionStyle; isStatic?: boolean }) {
+  const heroContent = useContentStore((s) => s.site.hero)
+  return (
+    <motion.div className={isStatic ? 'hero-chrome is-static' : 'hero-chrome'} style={style} aria-hidden="true">
+      <div className="hero-frame" />
+      <span className="hero-mark tl">+</span>
+      <span className="hero-mark tr">+</span>
+      <span className="hero-mark bl">+</span>
+      <span className="hero-mark br">+</span>
+      <div className="hero-meta hm-tl">
+        <img
+          src="/images/xp.png"
+          alt="TOBI XP"
+          className="hero-xp-logo"
+        />
+      </div>
+      <div className="hero-meta hm-bl">{heroContent.disciplines || SITE_CONTENT.hero.disciplines}</div>
+      <div className="hero-meta hm-right">{heroContent.statusLine || SITE_CONTENT.hero.statusLine}</div>
+    </motion.div>
+  )
+}
+
 function HomeView() {
   const theme = useStore((s) => s.theme)
   const isAboutOpen = useStore((s) => s.isAboutOpen)
   const isModalOpen = useStore((s) => s.isModalOpen)
-  const heroContent = useContentStore((s) => s.site.hero)
   const pendingScrollTarget = useStore((s) => s.pendingScrollTarget)
   const setPendingScrollTarget = useStore((s) => s.setPendingScrollTarget)
   const { scrollY } = useScroll()
@@ -352,22 +383,7 @@ function HomeView() {
       <motion.div className="glass-rail" style={{ opacity: railOpacity }} aria-hidden="true" />
 
       {/* 首屏装饰：发丝内框 + 四角定位标 + 角标元数据 + 左上角主品牌 xp.png 徽标（随滚动淡出） */}
-      <motion.div className="hero-chrome" style={{ opacity: heroChromeOpacity }} aria-hidden="true">
-        <div className="hero-frame" />
-        <span className="hero-mark tl">+</span>
-        <span className="hero-mark tr">+</span>
-        <span className="hero-mark bl">+</span>
-        <span className="hero-mark br">+</span>
-        <div className="hero-meta hm-tl">
-          <img
-            src="/images/xp.png"
-            alt="TOBI XP"
-            className="hero-xp-logo"
-          />
-        </div>
-        <div className="hero-meta hm-bl">{heroContent.disciplines || SITE_CONTENT.hero.disciplines}</div>
-        <div className="hero-meta hm-right">{heroContent.statusLine || SITE_CONTENT.hero.statusLine}</div>
-      </motion.div>
+      <HeroChrome style={{ opacity: heroChromeOpacity }} />
 
       {/* 可滚动内容 */}
       <main className="content">
@@ -380,6 +396,64 @@ function HomeView() {
   )
 }
 
+// Quick mode hero backdrop: a still render of the real 3D hero (captured from tbxp.glb),
+// so the page opens instantly with no WebGL, no model / HDR download and no loading screen.
+function QuickHeroStill() {
+  const theme = useStore((s) => s.theme)
+  const t = theme === 'light' ? 'light' : 'dark'
+  return (
+    <picture className="quick-hero-still" aria-hidden="true">
+      {/* Phones in portrait get the mobile framing (camera pulled back, as in the live scene) */}
+      <source media="(orientation: portrait) and (max-aspect-ratio: 5/8)" srcSet={`/images/hero/hero-mobile-${t}.webp`} />
+      <img
+        src={`/images/hero/hero-desktop-${t}.webp`}
+        srcSet={`/images/hero/hero-desktop-${t}-1280.webp 1280w, /images/hero/hero-desktop-${t}.webp 2160w`}
+        sizes="100vw"
+        alt=""
+        decoding="async"
+        draggable={false}
+      />
+    </picture>
+  )
+}
+
+// Quick mode: same content, no waiting and no motion. Still hero, résumé stacked in one row,
+// stats shown immediately, and every Works category laid out at once (no horizontal slide).
+function QuickHomeView() {
+  const pendingScrollTarget = useStore((s) => s.pendingScrollTarget)
+  const setPendingScrollTarget = useStore((s) => s.setPendingScrollTarget)
+  const worksRef = useRef<HTMLElement>(null)
+
+  // Direct visits to /works (or menu navigation from About) land on the Works grid
+  useEffect(() => {
+    if (pendingScrollTarget !== 'works') return
+    const rafId = requestAnimationFrame(() => {
+      scrollToWorks('instant')
+      setPendingScrollTarget(null)
+    })
+    return () => cancelAnimationFrame(rafId)
+  }, [pendingScrollTarget, setPendingScrollTarget])
+
+  return (
+    <div className="quick-home">
+      <main className="content">
+        <Hero
+          isStatic
+          backdrop={
+            <>
+              <QuickHeroStill />
+              <HeroChrome isStatic />
+            </>
+          }
+        />
+        <Resume variant="quick" />
+        <EditorialStats instant />
+        <Works lang="en" innerRef={worksRef} variant="quick" />
+      </main>
+    </div>
+  )
+}
+
 function PublicPortfolio() {
   useAudioEngineEffects()
 
@@ -388,6 +462,7 @@ function PublicPortfolio() {
   const setIsAboutOpen = useStore((s) => s.setIsAboutOpen)
   const theme = useStore((s) => s.theme)
   const setTheme = useStore((s) => s.setTheme)
+  const experienceMode = useStore((s) => s.experienceMode)
 
   // Initialize analytics & check initial route
   useEffect(() => {
@@ -536,12 +611,14 @@ function PublicPortfolio() {
 
   return (
     <>
-      {/* 加载遮罩：模型全部加载完成前覆盖全屏，完成后淡出 */}
-      <LoadingScreen />
+      {/* 加载遮罩：模型全部加载完成前覆盖全屏，完成后淡出（Quick mode 无 3D，无需加载遮罩） */}
+      {experienceMode === 'full' && <LoadingScreen />}
 
-      {/* 主视图：404 独立渲染，首页常驻挂载以维持 3D 场景与滚动状态 */}
+      {/* 主视图：404 独立渲染；首页按体验模式渲染 Full（3D）或 Quick（静态、无动效） */}
       {currentView === '404' ? (
         <NotFoundPage />
+      ) : experienceMode === 'quick' ? (
+        <QuickHomeView key="quick-view" />
       ) : (
         <HomeView key="home-view" />
       )}

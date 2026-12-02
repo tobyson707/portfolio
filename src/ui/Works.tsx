@@ -486,7 +486,17 @@ function getCategoryNameFromItem(item: WorkListItem | null): string | null {
   return name.toUpperCase()
 }
 
-export default function Works({ lang, innerRef }: { lang: 'en'; innerRef: Ref<HTMLElement> }) {
+export default function Works({
+  lang,
+  innerRef,
+  variant = 'full',
+}: {
+  lang: 'en'
+  innerRef: Ref<HTMLElement>
+  /** 'quick': every category card is laid out at once in a grid (no pinned horizontal slide) */
+  variant?: 'full' | 'quick'
+}) {
+  const quick = variant === 'quick'
   const data = WORKS[lang]
   const dynamicSections = useContentStore((s) => s.getPublicSections())
   const siteContent = useContentStore((s) => s.site)
@@ -752,15 +762,11 @@ export default function Works({ lang, innerRef }: { lang: 'en'; innerRef: Ref<HT
       {/* One shared cursor-following personality card rendered via body portal */}
       {!active && !isModalOpen && <FloatingCategoryCard personality={activePersonality} />}
 
-      <div
-        className="wk-gallery"
-        ref={galleryRef}
-        style={{ height: `calc(100vh + ${scrollRange}px)` }}
-      >
-        <div className="wk-gallery-sticky">
-          <motion.span className="wk-gallery-title" style={{ opacity: worksTitleOpacity }}>{resolvedData.title}</motion.span>
-
-          <motion.div className="wk-track" ref={trackRef} style={{ x }}>
+      {quick ? (
+        // Quick mode: everything stacked and visible at once — tap a category or project to open it
+        <div className="wk-quick" ref={galleryRef}>
+          <h2 className="wk-quick-title">{resolvedData.title}</h2>
+          <div className="wk-quick-grid">
             {sections.map((s, idx) => (
               <SectionCard
                 key={s.id}
@@ -771,49 +777,73 @@ export default function Works({ lang, innerRef }: { lang: 'en'; innerRef: Ref<HT
                 innerRef={idx === 0 ? firstCardRef : undefined}
               />
             ))}
-            <Contact content={{ ...SITE_CONTENT.contact, ...siteContent.contact }} />
-          </motion.div>
-
-          <div className="wk-progress" aria-hidden="true">
-            <motion.div className="wk-progress-fill" style={{ scaleX: scrollYProgress }} />
           </div>
-
-          {/* Conversational Horizontal Scroll Cue (Tobi's personal invitation to keep exploring) */}
-          <motion.div
-            className="wk-scroll-cue"
-            animate={{ opacity: isFirstCardEntering ? 0 : 1 }}
-            transition={{ duration: 0.38, ease: [0.25, 0.1, 0.25, 1.0] }}
-            style={{
-              pointerEvents: isFirstCardEntering ? 'none' : 'auto',
-            }}
-            aria-label="Don’t stop... keep swiping up"
-            aria-hidden={isFirstCardEntering}
-          >
-            <div className="wk-scroll-cue-inner">
-              <span className="wk-scroll-cue-line">DON’T STOP...</span>
-              <span className="wk-scroll-cue-line wk-scroll-cue-lead">
-                <span className="wk-cue-text-desktop">KEEP SCROLLING</span>
-                <span className="wk-cue-text-mobile">KEEP SWIPING UP</span>
-                <span className="wk-scroll-cue-arrow" aria-hidden="true">
-                  <svg
-                    width="18"
-                    height="18"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2.4"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <line x1="5" y1="12" x2="19" y2="12" />
-                    <polyline points="12 5 19 12 12 19" />
-                  </svg>
-                </span>
-              </span>
-            </div>
-          </motion.div>
+          <Contact content={{ ...SITE_CONTENT.contact, ...siteContent.contact }} />
         </div>
-      </div>
+      ) : (
+        <div
+          className="wk-gallery"
+          ref={galleryRef}
+          style={{ height: `calc(100vh + ${scrollRange}px)` }}
+        >
+          <div className="wk-gallery-sticky">
+            <motion.span className="wk-gallery-title" style={{ opacity: worksTitleOpacity }}>{resolvedData.title}</motion.span>
+
+            <motion.div className="wk-track" ref={trackRef} style={{ x }}>
+              {sections.map((s, idx) => (
+                <SectionCard
+                  key={s.id}
+                  section={s}
+                  data={resolvedData}
+                  onOpen={openDetail}
+                  onHoverItem={handleHoverItem}
+                  innerRef={idx === 0 ? firstCardRef : undefined}
+                />
+              ))}
+              <Contact content={{ ...SITE_CONTENT.contact, ...siteContent.contact }} />
+            </motion.div>
+
+            <div className="wk-progress" aria-hidden="true">
+              <motion.div className="wk-progress-fill" style={{ scaleX: scrollYProgress }} />
+            </div>
+
+            {/* Conversational Horizontal Scroll Cue (Tobi's personal invitation to keep exploring) */}
+            <motion.div
+              className="wk-scroll-cue"
+              animate={{ opacity: isFirstCardEntering ? 0 : 1 }}
+              transition={{ duration: 0.38, ease: [0.25, 0.1, 0.25, 1.0] }}
+              style={{
+                pointerEvents: isFirstCardEntering ? 'none' : 'auto',
+              }}
+              aria-label="Don’t stop... keep swiping up"
+              aria-hidden={isFirstCardEntering}
+            >
+              <div className="wk-scroll-cue-inner">
+                <span className="wk-scroll-cue-line">DON’T STOP...</span>
+                <span className="wk-scroll-cue-line wk-scroll-cue-lead">
+                  <span className="wk-cue-text-desktop">KEEP SCROLLING</span>
+                  <span className="wk-cue-text-mobile">KEEP SWIPING UP</span>
+                  <span className="wk-scroll-cue-arrow" aria-hidden="true">
+                    <svg
+                      width="18"
+                      height="18"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2.4"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <line x1="5" y1="12" x2="19" y2="12" />
+                      <polyline points="12 5 19 12 12 19" />
+                    </svg>
+                  </span>
+                </span>
+              </div>
+            </motion.div>
+          </div>
+        </div>
+      )}
 
       <ErrorBoundary
         name="Works detail overlay"

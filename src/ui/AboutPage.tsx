@@ -10,6 +10,7 @@ import {
   trackSocialClick,
 } from '../services/analytics'
 import { isMobileDevice } from '../utils/device'
+import { getStoredExperienceMode } from '../utils/experienceMode'
 
 /**
  * Checks whether WebGL is safely supported by the browser/GPU.
@@ -599,8 +600,9 @@ export default function AboutPage({ onClose }: AboutPageProps) {
   )
 }
 
-// Preload 3D mask model into memory cache
-if (typeof window !== 'undefined') {
+// Preload 3D mask model into memory cache (Full experience only: Quick mode loads it on demand
+// if About is opened, instead of downloading 8 MB up front)
+if (typeof window !== 'undefined' && getStoredExperienceMode() === 'full') {
   try {
     useGLTF.preload(
       `${import.meta.env.BASE_URL}models/mask.glb`,

@@ -9274,3 +9274,263 @@ canvas {
 
 
 
+
+/* =====================================================================
+   Experience mode — Full experience / Quick mode
+   Quick mode: same content, no waiting, no motion. Still hero render,
+   résumé in one horizontal row, stats immediately, Works laid out at once.
+   ===================================================================== */
+
+/* ---------- Toggle (top-right, beside the theme toggle) ---------- */
+.xp-mode-toggle {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 44px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--control-background);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04);
+}
+
+.xp-mode-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--control-text);
+  opacity: 0.6;
+  cursor: pointer;
+  transition: background-color 0.2s ease, color 0.2s ease, opacity 0.2s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.xp-mode-btn:hover {
+  opacity: 1;
+}
+
+.xp-mode-btn.is-active {
+  background: var(--accent);
+  color: #fff;
+  opacity: 1;
+}
+
+.xp-mode-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Label under the icon on hover / keyboard focus: "Full experience" / "Quick mode" */
+.xp-mode-btn::after {
+  content: attr(data-tip);
+  position: absolute;
+  top: calc(100% + 10px);
+  left: 50%;
+  transform: translate(-50%, -4px);
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--background);
+  font-family: var(--font-primary);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease, transform 0.15s ease;
+}
+
+@media (hover: hover) {
+  .xp-mode-btn:hover::after {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+.xp-mode-btn:focus-visible::after {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+/* ---------- Quick hero: still render of the 3D character ---------- */
+.quick-home .hero {
+  overflow: hidden;
+}
+
+.quick-hero-still {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  display: block;
+  pointer-events: none;
+}
+
+.quick-hero-still img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 30%;
+  user-select: none;
+}
+
+/* Decorative frame / corner marks / logo belong to the hero and scroll away with it */
+.hero-chrome.is-static {
+  position: absolute;
+}
+
+/* ---------- Quick résumé: one horizontal row ---------- */
+.resume--quick {
+  padding: clamp(64px, 12vh, 120px) clamp(20px, 5vw, 72px) clamp(32px, 6vh, 64px);
+}
+
+.resume--quick .resume-title {
+  width: auto;
+  margin: 0;
+}
+
+.resume--quick .timeline {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(220px, 1fr);
+  gap: clamp(16px, 2.4vw, 32px);
+  width: auto;
+  margin: clamp(24px, 4vh, 40px) 0 0;
+  padding: 8px 0 12px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+}
+
+/* The vertical rail becomes a horizontal line along the top of each entry */
+.resume--quick .timeline::before {
+  display: none;
+}
+
+.resume--quick .tl-entry,
+.resume--quick .tl-entry:last-child {
+  padding: 26px 0 0;
+  border-top: 1px solid var(--line);
+  scroll-snap-align: start;
+}
+
+.resume--quick .tl-dot {
+  top: -6px;
+  left: 0;
+}
+
+@media (max-width: 640px) {
+  /* Phones: swipe through the entries, with the next one peeking in */
+  .resume--quick .timeline {
+    grid-auto-columns: 78vw;
+  }
+}
+
+/* ---------- Quick stats ---------- */
+.quick-home .editorial-stats-section {
+  min-height: 0;
+  padding: clamp(32px, 6vh, 64px) 0;
+}
+
+.quick-home .editorial-stats-scrim {
+  display: none;
+}
+
+@media (max-width: 1024px) {
+  /* Tablets: the three stats stay side by side instead of stacking */
+  .quick-home .editorial-stats-grid {
+    flex-direction: row;
+    gap: 24px;
+  }
+  .quick-home .editorial-stat-divider-v {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  /* Phones: one swipeable row, like the résumé, instead of a tall vertical stack */
+  .quick-home .editorial-stats-grid {
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    overscroll-behavior-x: contain;
+    scrollbar-width: thin;
+    gap: 16px;
+    padding-bottom: 12px;
+  }
+  .quick-home .editorial-stat-cell {
+    flex: 0 0 72vw;
+    scroll-snap-align: start;
+  }
+}
+
+/* ---------- Quick works: every category at once, no horizontal slide ---------- */
+.wk-quick {
+  padding-top: clamp(48px, 9vh, 96px);
+}
+
+.wk-quick-title {
+  margin: 0 0 clamp(20px, 3vh, 32px);
+  padding: 0 clamp(20px, 5vw, 72px);
+  font-family: var(--font-primary);
+  font-weight: 700;
+  font-size: clamp(20px, 2.5vw, 34px);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink);
+}
+
+.wk-quick-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr));
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.wk-quick-grid .wk-card,
+.wk-quick-grid .wk-card:last-child {
+  width: auto;
+  height: auto;
+  overflow: visible;
+  padding: clamp(28px, 4vw, 56px) clamp(20px, 4vw, 56px);
+  border-left: 1px solid var(--line);
+  border-right: none;
+}
+
+.wk-quick-grid .wk-card:first-child {
+  border-left: none;
+}
+
+@media (max-width: 879px) {
+  /* Stacked cards: separate them with a top border instead of a side border */
+  .wk-quick-grid .wk-card,
+  .wk-quick-grid .wk-card:last-child {
+    border-left: none;
+  }
+  .wk-quick-grid .wk-card + .wk-card {
+    border-top: 1px solid var(--line);
+  }
+}
+
+/* Contact sits directly under the grid in normal flow (it is a 100vw slide in Full mode).
+   margin-left resets the gap that separates it from the last card in the horizontal track:
+   in a stacked layout it pushed the panel past the right edge and widened the page on phones. */
+.wk-quick .wk-contact-panel {
+  flex: none;
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+  margin-left: 0;
+}

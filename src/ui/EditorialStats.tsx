@@ -8,6 +8,8 @@ interface AnimatedCounterProps {
   suffix?: string
   isInView: boolean
   duration?: number
+  /** Quick mode: show the final value immediately, no count-up */
+  instant?: boolean
 }
 
 function AnimatedCounter({
@@ -16,6 +18,7 @@ function AnimatedCounter({
   suffix = '',
   isInView,
   duration = 1500,
+  instant = false,
 }: AnimatedCounterProps) {
   const decimals = useMemo(() => {
     const str = String(value)
@@ -26,6 +29,7 @@ function AnimatedCounter({
   }, [value])
 
   const [currentValue, setCurrentValue] = useState<number>(() => {
+    if (instant) return value
     if (typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       return value
     }
@@ -33,6 +37,10 @@ function AnimatedCounter({
   })
 
   useEffect(() => {
+    if (instant) {
+      setCurrentValue(value)
+      return
+    }
     if (!isInView) return
 
     if (typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -67,7 +75,7 @@ function AnimatedCounter({
 
     rafId = requestAnimationFrame(step)
     return () => cancelAnimationFrame(rafId)
-  }, [isInView, value, duration, decimals])
+  }, [isInView, value, duration, decimals, instant])
 
   const formattedNumber = decimals > 0 ? currentValue.toFixed(decimals) : currentValue.toLocaleString('en-US')
 
@@ -84,18 +92,20 @@ function StatColumn({
   stat,
   isInView,
   index,
+  instant,
 }: {
   stat: StatItem
   isInView: boolean
   index: number
+  instant: boolean
 }) {
   const fullAccessibleLabel = `${stat.prefix || ''}${stat.value}${stat.suffix || ''} ${stat.label}. ${stat.description || ''}`
 
   return (
     <motion.div
       className="editorial-stat-col"
-      initial={{ opacity: 0, y: 35 }}
-      animate={isInView ? { opacity: 1, y: 0 } : { opacity: 0, y: 35 }}
+      initial={instant ? false : { opacity: 0, y: 35 }}
+      animate={instant || isInView ? { opacity: 1, y: 0 } : { opacity: 0, y: 35 }}
       transition={{ duration: 0.8, delay: 0.1 + index * 0.15, ease: [0.16, 1, 0.3, 1] }}
       tabIndex={0}
       aria-label={fullAccessibleLabel}
@@ -110,6 +120,7 @@ function StatColumn({
           prefix={stat.prefix}
           suffix={stat.suffix}
           isInView={isInView}
+          instant={instant}
         />
       </div>
 
@@ -121,7 +132,7 @@ function StatColumn({
   )
 }
 
-export default function EditorialStats() {
+export default function EditorialStats({ instant = false }: { instant?: boolean }) {
   const rawStatsData = useContentStore((s) => s.site.stats)
   const statsData = useMemo(() => normalizeStatsData(rawStatsData), [rawStatsData])
 
@@ -143,7 +154,7 @@ export default function EditorialStats() {
         <div className="editorial-stats-grid">
           {visibleStats.map((stat, idx) => (
             <div key={stat.id} className="editorial-stat-cell">
-              <StatColumn stat={stat} isInView={isInView} index={idx} />
+              <StatColumn stat={stat} isInView={isInView} index={idx} instant={instant} />
               {idx < visibleStats.length - 1 && (
                 <div className="editorial-stat-divider-v" aria-hidden="true" />
               )}

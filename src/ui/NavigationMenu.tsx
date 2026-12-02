@@ -5,6 +5,7 @@ import { useContentStore } from '../services/contentStore'
 import { scrollToContact, scrollToWorks } from '../utils/scroll'
 import { trackMenuInteraction, trackSocialClick } from '../services/analytics'
 import ThemeToggle from './ThemeToggle'
+import ExperienceToggle from './ExperienceToggle'
 
 export type NavSection = 'home' | 'about' | 'works' | 'store'
 
@@ -264,7 +265,7 @@ export default function NavigationMenu() {
 
   return (
     <>
-      {/* Top-right navigation controls group: [ LIGHT/DARK ] [ MENU ] */}
+      {/* Top-right navigation controls group: [ FULL/QUICK ] [ LIGHT/DARK ] [ MENU ] */}
       <AnimatePresence>
         {!isOpen && !isModalOpen && (
           <motion.div
@@ -274,6 +275,7 @@ export default function NavigationMenu() {
             exit={{ opacity: 0, scale: 0.9 }}
             transition={{ duration: 0.2 }}
           >
+            <ExperienceToggle />
             <ThemeToggle />
             <button
               type="button"

@@ -38,13 +38,14 @@ function SocialLinks({ links }: { links: SocialLink[] }) {
   })
 }
 
-function Entry({ entry, index }: { entry: ResumeEntry; index: number }) {
+function Entry({ entry, index, quick }: { entry: ResumeEntry; index: number; quick: boolean }) {
   return (
     <motion.div
       className="tl-entry"
       data-point={POINT_ORDER[index % POINT_ORDER.length]}
       variants={containerV}
-      initial="hidden"
+      // Quick mode: no staggered reveal, the entry is simply there
+      initial={quick ? false : 'hidden'}
       whileInView="show"
       viewport={{ once: true, margin: '-12% 0px -12% 0px' }}
     >
@@ -76,7 +77,8 @@ function Entry({ entry, index }: { entry: ResumeEntry; index: number }) {
   )
 }
 
-export default function Resume() {
+export default function Resume({ variant = 'full' }: { variant?: 'full' | 'quick' }) {
+  const quick = variant === 'quick'
   const storeResume = useContentStore((s) => s.site.resume)
   const data = storeResume || SITE_CONTENT.resume
   const visibleEntries = (data.entries || [])
@@ -84,10 +86,10 @@ export default function Resume() {
     .sort((a, b) => (a.order || 0) - (b.order || 0))
 
   return (
-    <section className="resume" id="resume" lang="en">
+    <section className={quick ? 'resume resume--quick' : 'resume'} id="resume" lang="en">
       <motion.h2
         className="resume-title"
-        initial={{ opacity: 0, y: 20 }}
+        initial={quick ? false : { opacity: 0, y: 20 }}
         whileInView={{ opacity: 1, y: 0 }}
         viewport={{ once: true, margin: '-10% 0px' }}
         transition={{ duration: 0.7, ease: EASE }}
@@ -96,7 +98,7 @@ export default function Resume() {
       </motion.h2>
       <div className="timeline">
         {visibleEntries.map((e, i) => (
-          <Entry key={e.id || i} entry={e} index={i} />
+          <Entry key={e.id || i} entry={e} index={i} quick={quick} />
         ))}
       </div>
     </section>

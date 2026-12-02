@@ -109,6 +109,11 @@ export function scrollToContact(forcedBehavior?: ScrollBehavior) {
 
   const contactEl = document.getElementById('contact')
   const galleryEl = document.querySelector('.wk-gallery') as HTMLElement | null
+  // Quick mode stacks Contact under the Works grid (no horizontal gallery): scroll to it directly
+  if (contactEl && !galleryEl) {
+    contactEl.scrollIntoView({ behavior, block: 'start' })
+    return
+  }
   if (!contactEl || !galleryEl) {
     const worksEl = document.getElementById('works')
     if (worksEl) {

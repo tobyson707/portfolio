@@ -1,4 +1,10 @@
 import { create } from 'zustand'
+import {
+  type ExperienceMode,
+  getStoredExperienceMode,
+  persistExperienceMode,
+  applyExperienceMode,
+} from './utils/experienceMode'
 
 // 全站交互状态：当前展开的领域 / 悬停的领域 / 是否已进入 / 当前页面视图 / 主题
 interface StoreState {
@@ -25,6 +31,8 @@ interface StoreState {
   savedHomeScrollY: number
   cameFromHome: boolean
   selectedCategory: string | null
+  /** 'full' (cinematic, 3D) or 'quick' (still hero, no motion, stacked layout). Persisted. */
+  experienceMode: ExperienceMode
   setActive: (id: string | null) => void
   setHovered: (id: string | null) => void
   enter: () => void
@@ -50,6 +58,7 @@ interface StoreState {
   setSavedHomeScrollY: (y: number) => void
   setCameFromHome: (came: boolean) => void
   setSelectedCategory: (cat: string | null) => void
+  setExperienceMode: (mode: ExperienceMode) => void
 }
 
 const getInitialTheme = (): 'light' | 'dark' => {
@@ -84,10 +93,14 @@ let savedBodyOverflow = ''
 const initialTheme = getInitialTheme()
 applyThemeToDOM(initialTheme)
 
+const initialExperienceMode = getStoredExperienceMode()
+applyExperienceMode(initialExperienceMode)
+
 export const useStore = create<StoreState>((set) => ({
   active: null,
   hovered: null,
-  entered: false,
+  // Quick mode has no loading screen, so the visitor has "entered" immediately
+  entered: initialExperienceMode === 'quick',
   currentView: 'home',
   theme: initialTheme,
   heroModelReady: false,
@@ -107,6 +120,7 @@ export const useStore = create<StoreState>((set) => ({
   savedHomeScrollY: 0,
   cameFromHome: false,
   selectedCategory: null,
+  experienceMode: initialExperienceMode,
   setActive: (id) => set({ active: id }),
   setHovered: (id) => set({ hovered: id }),
   enter: () => set({ entered: true }),
@@ -178,6 +192,15 @@ export const useStore = create<StoreState>((set) => ({
   setSavedHomeScrollY: (y) => set({ savedHomeScrollY: y }),
   setCameFromHome: (came) => set({ cameFromHome: came }),
   setSelectedCategory: (cat) => set({ selectedCategory: cat }),
+  setExperienceMode: (mode) =>
+    set((state) => {
+      if (state.experienceMode === mode) return state
+      persistExperienceMode(mode)
+      applyExperienceMode(mode)
+      // Entering Full shows the loading screen again until the 3D scene has rendered;
+      // Quick mode needs no loading gate.
+      return { experienceMode: mode, entered: mode === 'quick' }
+    }),
 }))
 
 // 开发期调试钩子：可在 console 用 __store.getState().setActive('ads')

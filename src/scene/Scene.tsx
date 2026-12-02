@@ -8,6 +8,7 @@ import { FOCUS_POINTS, FRAMES_PER_NODE } from '../data/focusPoints'
 import { useStore } from '../store'
 import { heroModelManager, extendHeroLoader } from './heroModelManager'
 import { isMobileDevice } from '../utils/device'
+import { getStoredExperienceMode } from '../utils/experienceMode'
 
 class ModelErrorBoundary extends React.Component<{ children: React.ReactNode }, { hasError: boolean }> {
   state = { hasError: false };
@@ -696,8 +697,9 @@ export default function Scene() {
   )
 }
 
-// Preload 3D hero model into memory cache across all devices to prevent duplicate fetches.
-if (typeof window !== 'undefined') {
+// Preload 3D hero model into memory cache to prevent duplicate fetches.
+// Full experience only: Quick mode shows a still render and never mounts the 3D scene.
+if (typeof window !== 'undefined' && getStoredExperienceMode() === 'full') {
   try {
     useGLTF.preload(
       `${import.meta.env.BASE_URL}models/tbxp.glb`,
