@@ -9138,6 +9138,11 @@ canvas {
   transform: translate(-50%, 0);
 }
 
+/* ---------- Quick mode: one shared gap between sections ---------- */
+.quick-home {
+  --quick-section-gap: clamp(96px, 16vh, 200px);
+}
+
 /* ---------- Quick hero: still render of the 3D character ---------- */
 .quick-home .hero {
   overflow: hidden;
@@ -9167,7 +9172,7 @@ canvas {
 
 /* ---------- Quick résumé: one horizontal row ---------- */
 .resume--quick {
-  padding: clamp(64px, 12vh, 120px) clamp(20px, 5vw, 72px) clamp(32px, 6vh, 64px);
+  padding: var(--quick-section-gap) clamp(20px, 5vw, 72px) 0;
 }
 
 .resume--quick .resume-title {
@@ -9216,7 +9221,7 @@ canvas {
 /* ---------- Quick stats ---------- */
 .quick-home .editorial-stats-section {
   min-height: 0;
-  padding: clamp(32px, 6vh, 64px) 0;
+  padding: var(--quick-section-gap) 0 0;
 }
 
 .quick-home .editorial-stats-scrim {
@@ -9252,7 +9257,7 @@ canvas {
 
 /* ---------- Quick works: every category at once, no horizontal slide ---------- */
 .wk-quick {
-  padding-top: clamp(48px, 9vh, 96px);
+  padding-top: var(--quick-section-gap);
 }
 
 .wk-quick-title {
@@ -9307,6 +9312,7 @@ canvas {
   min-width: 0;
   max-width: none;
   margin-left: 0;
+  margin-top: var(--quick-section-gap);
 }
 
 /* ---------- Top-center dock for the Full / Quick switch ---------- */
