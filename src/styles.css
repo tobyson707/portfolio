@@ -4917,13 +4917,18 @@ canvas {
   /* Bottom theme-aware contrast gradient for mobile */
   .hero-mobile-gradient {
     position: absolute;
-    inset-x: 0;
+    /* left/right (not "inset-x", which isn't CSS) so the fade spans the screen */
+    left: 0;
+    right: 0;
     bottom: 0;
-    height: 48vh;
+    height: 52vh;
+    /* Light mode: solid white behind the TOBI XP title so it reads over the
+       dark balaclava and chain */
     background: linear-gradient(
       to top,
       rgba(255, 255, 255, 1) 0%,
-      rgba(255, 255, 255, 0.72) 48%,
+      rgba(255, 255, 255, 0.94) 30%,
+      rgba(255, 255, 255, 0.6) 58%,
       rgba(255, 255, 255, 0) 100%
     );
     pointer-events: none;
@@ -4997,7 +5002,7 @@ canvas {
     line-height: 1.2;
     letter-spacing: 0.24em;
     text-transform: uppercase;
-    color: #3D4044;
+    color: #2A2C30;
     margin: 0;
     text-align: center;
     text-shadow: 0 1px 6px rgba(255, 255, 255, 0.8);
@@ -9399,4 +9404,64 @@ canvas {
   object-fit: cover;
   object-position: 50% 32%;
   user-select: none;
+}
+
+/* ---------- STURVS phone canvas (lightweight infinite canvas on phones) ---------- */
+.sturvs-phone-canvas {
+  position: absolute;
+  inset: 0;
+}
+
+.sturvs-phone-card {
+  position: absolute;
+  top: 0;
+  left: 0;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.sturvs-phone-card img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  pointer-events: none;
+  -webkit-user-drag: none;
+}
+
+/* Phones: no blur filter behind the focused artwork (expensive on iOS) */
+@media (max-width: 1024px) {
+  .sturvs-viewer-overlay,
+  .sturvs-viewer-close,
+  .sturvs-focus-close-btn,
+  .sturvs-return-btn {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+
+
+
+
+
+
+/* Phones: show "LET'S TALK" as a real heading above the contact card
+   (on desktop it stays as the faint oversized background word) */
+@media (max-width: 768px) {
+  .wk-contact-panel .wk-contact-bg-talk {
+    position: relative;
+    top: auto;
+    left: auto;
+    transform: none;
+    width: 100%;
+    margin: 24px 0 24px;
+    font-size: clamp(2.8rem, 13vw, 4rem);
+    line-height: 0.95;
+    letter-spacing: -0.04em;
+    opacity: 1;
+    color: #FFFFFF;
+    white-space: nowrap;
+    z-index: 5;
+  }
+
 }

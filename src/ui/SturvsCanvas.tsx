@@ -10,9 +10,21 @@ import {
 import { useStore } from '../store'
 import { useModalLock } from '../hooks/useModalLock'
 import { isMobileDevice } from '../utils/device'
-import ResponsiveImg from './ResponsiveImg'
+import SturvsPhoneCanvas from './SturvsPhoneCanvas'
 
-const IS_MOBILE = isMobileDevice()
+// Sized copies made at build time by scripts/generate-thumbs.mjs. The originals
+// (up to 8600px) exhaust iPhone Safari's memory and make it reload the page.
+function sizedSrc(src: string, size: 'canvas' | 'focus'): string {
+  if (!src.startsWith('/assets/')) return src
+  return src.replace('/assets/', `/assets-sized/${size}/`).replace(/\.(png|jpe?g|avif|webp)$/i, '.webp')
+}
+
+// If a sized copy is missing, fall back to the original file once
+function fallbackToOriginal(img: HTMLImageElement, original: string) {
+  if (img.dataset.fallback) return
+  img.dataset.fallback = '1'
+  img.src = original
+}
 
 export interface SturvsCanvasProps {
   onClose: () => void
@@ -90,11 +102,9 @@ const ArtworkCard = React.memo(function ArtworkCard({
       }}
     >
       <div className="sturvs-artwork-frame" style={{ aspectRatio: currentRatio }}>
-        <ResponsiveImg
-          src={artwork.src}
-          // Sized for the deepest zoom so zooming in stays sharp; the mobile cap bounds memory.
-          sizes={`${Math.round(artwork.width * STURVS_CANVAS_CONFIG.maxZoom)}px`}
-          maxWidth={IS_MOBILE ? 960 : 2400}
+        <img
+          src={sizedSrc(artwork.src, 'canvas')}
+          onError={(e) => fallbackToOriginal(e.currentTarget, artwork.src)}
           alt={artwork.title || 'Artwork'}
           loading="lazy"
           decoding="async"
@@ -114,6 +124,10 @@ const ArtworkCard = React.memo(function ArtworkCard({
 
 export default function SturvsCanvas({ onClose }: SturvsCanvasProps) {
   const viewportRef = useRef<HTMLDivElement>(null)
+  // Phones get a lightweight infinite canvas (SturvsPhoneCanvas): the desktop one
+  // repeats every artwork 9x over a ~17,000 x 9,000px layer, which runs iPhone
+  // Safari out of memory and makes it reload the page.
+  const [isPhone] = useState(() => isMobileDevice())
   const worldRef = useRef<HTMLDivElement>(null)
   const closeBtnRef = useRef<HTMLButtonElement>(null)
   const lastFocusedTriggerRef = useRef<HTMLElement | null>(null)
@@ -688,6 +702,13 @@ export default function SturvsCanvas({ onClose }: SturvsCanvasProps) {
         </header>
 
         {/* Interactive Freeform Viewport with Infinite Seamless Ambient Dots */}
+        {isPhone ? (
+          <SturvsPhoneCanvas
+            onSelect={handleArtworkClick}
+            getSrc={(src) => sizedSrc(src, 'canvas')}
+            onImageError={fallbackToOriginal}
+          />
+        ) : (
         <div
           ref={viewportRef}
           className={`sturvs-viewport ${isDraggingState ? 'is-dragging' : ''} ${selectedArtwork ? 'is-focus-mode' : ''}`}
@@ -725,9 +746,10 @@ export default function SturvsCanvas({ onClose }: SturvsCanvasProps) {
             ))}
           </div>
         </div>
+        )}
 
         {/* Floating Discreet Navigation & Zoom Toolbar (Canvas Exploration State) */}
-        {!selectedArtwork && (
+        {!selectedArtwork && !isPhone && (
           <nav className="sturvs-floating-toolbar" aria-label="Canvas Zoom Controls">
             <button
               type="button"
@@ -766,7 +788,7 @@ export default function SturvsCanvas({ onClose }: SturvsCanvasProps) {
         )}
 
         {/* First-time Interaction Guidance Pill */}
-        {!hasInteracted && !selectedArtwork && (
+        {!hasInteracted && !selectedArtwork && !isPhone && (
           <div className="sturvs-guidance-pill" aria-hidden="true">
             <span>DRAG TO EXPLORE · CLICK TO FOCUS</span>
           </div>
@@ -835,10 +857,9 @@ export default function SturvsCanvas({ onClose }: SturvsCanvasProps) {
                   }}
                   onClick={(e) => e.stopPropagation()}
                 >
-                  <ResponsiveImg
-                    src={selectedArtwork.src}
-                    sizes="90vw"
-                    maxWidth={IS_MOBILE ? 1600 : Infinity}
+                  <img
+                    src={sizedSrc(selectedArtwork.src, 'focus')}
+                    onError={(e) => fallbackToOriginal(e.currentTarget, selectedArtwork.src)}
                     alt={selectedArtwork.title || 'Artwork'}
                     className="sturvs-viewer-img sturvs-focus-img"
                     draggable={false}

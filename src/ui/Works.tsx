@@ -28,6 +28,14 @@ import { isMobileDevice } from '../utils/device'
 import { useStore } from '../store'
 import { useModalLock } from '../hooks/useModalLock'
 
+
+// Grid tiles use small pre-generated thumbnails (scripts/generate-thumbs.mjs);
+// the full-resolution file is only loaded in the ImageViewer.
+function toThumbSrc(src: string): string {
+  if (!src.startsWith('/images/works/')) return src
+  return src.replace('/images/works/', '/images/works-thumbs/').replace(/\.(png|jpe?g|avif|webp)$/i, '.webp')
+}
+
 const EASE = [0.22, 1, 0.36, 1]
 
 // Overlays opened on top of a Works detail; Escape must close these before the detail itself
@@ -385,16 +393,22 @@ function WorkDetail({
                           image.width && image.height ? `${image.width} / ${image.height}` : undefined,
                       }}
                     >
-                      <ResponsiveImg
-                        src={image.src}
-                        sizes="(max-width: 600px) 92vw, (max-width: 960px) 46vw, 31vw"
-                        maxWidth={isMobile ? 960 : 1600}
+                      <img
+                        src={encodeURI(toThumbSrc(image.src))}
                         alt=""
                         className="wk-masonry-img"
+                        decoding="async"
                         draggable={false}
                         loading="lazy"
-                        decoding="async"
-                        onError={() => {
+                        onError={(event) => {
+                          const img = event.currentTarget
+                          const full = encodeURI(image.src)
+                          // Thumbnail missing: fall back to the original file once
+                          if (!img.dataset.fallback && img.getAttribute('src') !== full) {
+                            img.dataset.fallback = '1'
+                            img.src = full
+                            return
+                          }
                           reportMissingImage(image.src, image.category || item.name || 'Gallery')
                         }}
                       />

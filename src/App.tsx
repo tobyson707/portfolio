@@ -319,12 +319,13 @@ function HomeView() {
 
       {/* 固定的背景：统一渲染高质量 3D 场景，并在移动端应用安全 DPR 与着色设置 */}
       <div className="scene-bg">
+        {/* iPhone Safari reloads the page when it runs out of memory. On phones,
+            fully unmount the 3D scene (freeing its GPU memory) while a work is open;
+            it remounts from cache when the work is closed. */}
+        {!(isModalOpen && isMobileScreen) && (
         <CanvasErrorBoundary>
           <Canvas
-            // Stop rendering while the scene is fully covered: About always, and on mobile also while a
-            // Works overlay is open. There the scene is static (scroll locked, no mouse parallax), so pausing
-            // is visually lossless, and it frees the GPU / memory headroom the gallery images need.
-            frameloop={isAboutOpen || (isMobileScreen && isModalOpen) ? 'never' : 'always'}
+            frameloop={isAboutOpen || isModalOpen ? 'never' : 'always'}
             shadows={isMobileScreen ? false : { type: THREE.PCFShadowMap }}
             dpr={getSafeDpr()}
             camera={{ position: [0, 5, 19], fov: 39, near: 0.1, far: 500 }}
@@ -354,6 +355,7 @@ function HomeView() {
             </Suspense>
           </Canvas>
         </CanvasErrorBoundary>
+        )}
       </div>
 
       {/* 滚动渐暗蒙层 */}

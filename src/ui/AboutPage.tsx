@@ -577,9 +577,10 @@ export default function AboutPage({ onClose }: AboutPageProps) {
   )
 }
 
-// Preload 3D mask model into memory cache (Full experience only: Quick mode loads it on demand
-// if About is opened, instead of downloading 8 MB up front)
-if (typeof window !== 'undefined' && getStoredExperienceMode() === 'full') {
+// Preload 3D mask model into memory cache: desktop only (on phones it would sit in memory next to
+// the hero scene and push iPhone Safari over its limit) and Full experience only (Quick mode shows a
+// still). About still loads it on demand.
+if (typeof window !== 'undefined' && !isMobileDevice() && getStoredExperienceMode() === 'full') {
   try {
     useGLTF.preload(
       `${import.meta.env.BASE_URL}models/mask.glb`,
