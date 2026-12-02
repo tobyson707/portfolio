@@ -31,7 +31,6 @@ export default function LoadingScreen({ onComplete }: LoadingScreenProps) {
   const heroEnvReady = useStore((s) => s.heroEnvReady)
   const heroEnvStatus = useStore((s) => s.heroEnvStatus)
   const heroEnvProgress = useStore((s) => s.heroEnvProgress)
-  const theme = useStore((s) => s.theme)
 
   // Drei useProgress tracks all Three.js DefaultLoadingManager items (e.g. env.hdr)
   const { progress: dreiProgress, errors: dreiErrors } = useProgress()
@@ -146,7 +145,7 @@ export default function LoadingScreen({ onComplete }: LoadingScreenProps) {
   return (
     <motion.div
       className="loading-screen"
-      data-theme={theme}
+      data-theme="dark"
       initial={{ y: 0 }}
       animate={{
         y: loadingState === 'EXITING' ? '-100%' : '0%',

@@ -6,13 +6,12 @@ import {
   applyExperienceMode,
 } from './utils/experienceMode'
 
-// 全站交互状态：当前展开的领域 / 悬停的领域 / 是否已进入 / 当前页面视图 / 主题
+// 全站交互状态：当前展开的领域 / 悬停的领域 / 是否已进入 / 当前页面视图（站点固定为深色主题）
 interface StoreState {
   active: string | null
   hovered: string | null
   entered: boolean
   currentView: 'home' | 'about' | '404'
-  theme: 'light' | 'dark'
   heroModelReady: boolean
   heroModelStatus: 'idle' | 'loading' | 'loaded' | 'ready' | 'error'
   heroModelProgress: number
@@ -37,8 +36,6 @@ interface StoreState {
   setHovered: (id: string | null) => void
   enter: () => void
   setCurrentView: (view: 'home' | 'about' | '404') => void
-  toggleTheme: () => void
-  setTheme: (theme: 'light' | 'dark') => void
   setHeroModelReady: (ready: boolean) => void
   setHeroModelStatus: (status: 'idle' | 'loading' | 'loaded' | 'ready' | 'error', error?: string | null) => void
   setHeroModelProgress: (progress: number) => void
@@ -61,37 +58,8 @@ interface StoreState {
   setExperienceMode: (mode: ExperienceMode) => void
 }
 
-const getInitialTheme = (): 'light' | 'dark' => {
-  if (typeof window === 'undefined') return 'dark'
-  try {
-    const saved = (localStorage.getItem('tobi-xp-theme') || localStorage.getItem('theme')) as 'light' | 'dark' | null
-    if (saved === 'dark' || saved === 'light') return saved
-  } catch {
-    // ignore
-  }
-  return 'dark'
-}
-
-const applyThemeToDOM = (theme: 'light' | 'dark') => {
-  if (typeof document !== 'undefined') {
-    document.documentElement.dataset.theme = theme
-    document.documentElement.setAttribute('data-theme', theme)
-  }
-  if (typeof localStorage !== 'undefined') {
-    try {
-      localStorage.setItem('tobi-xp-theme', theme)
-      localStorage.setItem('theme', theme)
-    } catch {
-      // ignore
-    }
-  }
-}
-
 // Body overflow value captured when the first modal lock is acquired, restored when the last is released
 let savedBodyOverflow = ''
-
-const initialTheme = getInitialTheme()
-applyThemeToDOM(initialTheme)
 
 const initialExperienceMode = getStoredExperienceMode()
 applyExperienceMode(initialExperienceMode)
@@ -102,7 +70,6 @@ export const useStore = create<StoreState>((set) => ({
   // Quick mode has no loading screen, so the visitor has "entered" immediately
   entered: initialExperienceMode === 'quick',
   currentView: 'home',
-  theme: initialTheme,
   heroModelReady: false,
   heroModelStatus: 'idle',
   heroModelProgress: 0,
@@ -125,16 +92,6 @@ export const useStore = create<StoreState>((set) => ({
   setHovered: (id) => set({ hovered: id }),
   enter: () => set({ entered: true }),
   setCurrentView: (view) => set({ currentView: view }),
-  toggleTheme: () =>
-    set((state) => {
-      const nextTheme = state.theme === 'light' ? 'dark' : 'light'
-      applyThemeToDOM(nextTheme)
-      return { theme: nextTheme }
-    }),
-  setTheme: (theme) => {
-    applyThemeToDOM(theme)
-    set({ theme })
-  },
   setHeroModelReady: (ready) => set({ heroModelReady: ready }),
   setHeroModelStatus: (status, error = null) =>
     set((state) => ({

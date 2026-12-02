@@ -5,7 +5,6 @@ import { EffectComposer, Bloom, DepthOfField, SMAA } from '@react-three/postproc
 import * as THREE from 'three'
 import Env from './Env'
 import { FOCUS_POINTS, FRAMES_PER_NODE } from '../data/focusPoints'
-import { useStore } from '../store'
 import { heroModelManager, extendHeroLoader } from './heroModelManager'
 import { isMobileDevice } from '../utils/device'
 import { getStoredExperienceMode } from '../utils/experienceMode'
@@ -38,10 +37,9 @@ const NODE_LINE = 0.3 // 节点"终点"参考线：条目顶部到达视口该�
 
 // 背景球，保证相机视野随主题落在画布上
 function GradientBackground() {
-  const theme = useStore((s) => s.theme)
-  const isDark = theme === 'dark'
-  const top = isDark ? '#0D0D0F' : '#ffffff'
-  const bottom = isDark ? '#111113' : '#ffffff'
+  // The site is dark-only
+  const top = '#0D0D0F'
+  const bottom = '#111113'
   const steep = 1
 
   const uniforms = useMemo(

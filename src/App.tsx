@@ -14,6 +14,7 @@ import AboutPage from './ui/AboutPage'
 import NotFoundPage from './ui/NotFoundPage'
 import BackToTop from './ui/BackToTop'
 import ErrorBoundary from './ui/ErrorBoundary'
+import CharacterStill from './ui/CharacterStill'
 import { useStore } from './store'
 import { SITE_CONTENT } from './data/siteContent'
 import { scrollToWorks, scrollToContact } from './utils/scroll'
@@ -143,12 +144,6 @@ function Hero({
           </div>
         </div>
 
-        {/* 顶部中心微标语 (Desktop & Tablet) */}
-        <div className="hero-micro top-center hero-desktop-only">
-          <span>{heroContent.microCopyTop || 'FIGURING IT OUT AS I GO.'}</span>
-          <span className="micro-dot-orange" />
-        </div>
-
         {/* 左侧微标语 (Desktop & Tablet) */}
         <div className="hero-micro left-side hero-desktop-only">
           <div className="crosshair-marker">+</div>
@@ -256,7 +251,6 @@ function HeroChrome({ style, isStatic = false }: { style?: MotionStyle; isStatic
 }
 
 function HomeView() {
-  const theme = useStore((s) => s.theme)
   const isAboutOpen = useStore((s) => s.isAboutOpen)
   const isModalOpen = useStore((s) => s.isModalOpen)
   const pendingScrollTarget = useStore((s) => s.pendingScrollTarget)
@@ -303,16 +297,9 @@ function HomeView() {
     target: worksRef,
     offset: ['start end', 'start center'],
   })
-  const isDark = theme === 'dark'
-  const fogBg = useTransform(
-    worksProgress,
-    [0, 1],
-    isDark
-      ? ['rgba(13, 13, 15, 0)', 'rgba(13, 13, 15, 0.8)']
-      : ['rgba(255, 255, 255, 0)', 'rgba(255, 255, 255, 0.88)']
-  )
-  // 滚动后柔和提亮/压暗背景，保证履历与统计文字在任何背景下皆清晰易读
-  const scrimOpacity = useTransform(scrollY, [0, 520], [0, isDark ? 0.65 : 0.75])
+  const fogBg = useTransform(worksProgress, [0, 1], ['rgba(13, 13, 15, 0)', 'rgba(13, 13, 15, 0.8)'])
+  // 滚动后柔和压暗背景，保证履历与统计文字清晰易读
+  const scrimOpacity = useTransform(scrollY, [0, 520], [0, 0.65])
   // 首屏滚动提示随之淡出
   const cueOpacity = useTransform(scrollY, [0, 160], [1, 0])
   // 磨砂右轨：进入履历区后淡入（首屏不磨砂）
@@ -396,27 +383,6 @@ function HomeView() {
   )
 }
 
-// Quick mode hero backdrop: a still render of the real 3D hero (captured from tbxp.glb),
-// so the page opens instantly with no WebGL, no model / HDR download and no loading screen.
-function QuickHeroStill() {
-  const theme = useStore((s) => s.theme)
-  const t = theme === 'light' ? 'light' : 'dark'
-  return (
-    <picture className="quick-hero-still" aria-hidden="true">
-      {/* Phones in portrait get the mobile framing (camera pulled back, as in the live scene) */}
-      <source media="(orientation: portrait) and (max-aspect-ratio: 5/8)" srcSet={`/images/hero/hero-mobile-${t}.webp`} />
-      <img
-        src={`/images/hero/hero-desktop-${t}.webp`}
-        srcSet={`/images/hero/hero-desktop-${t}-1280.webp 1280w, /images/hero/hero-desktop-${t}.webp 2160w`}
-        sizes="100vw"
-        alt=""
-        decoding="async"
-        draggable={false}
-      />
-    </picture>
-  )
-}
-
 // Quick mode: same content, no waiting and no motion. Still hero, résumé stacked in one row,
 // stats shown immediately, and every Works category laid out at once (no horizontal slide).
 function QuickHomeView() {
@@ -441,7 +407,7 @@ function QuickHomeView() {
           isStatic
           backdrop={
             <>
-              <QuickHeroStill />
+              <CharacterStill className="quick-hero-still" />
               <HeroChrome isStatic />
             </>
           }
@@ -460,8 +426,6 @@ function PublicPortfolio() {
   const currentView = useStore((s) => s.currentView)
   const isAboutOpen = useStore((s) => s.isAboutOpen)
   const setIsAboutOpen = useStore((s) => s.setIsAboutOpen)
-  const theme = useStore((s) => s.theme)
-  const setTheme = useStore((s) => s.setTheme)
   const experienceMode = useStore((s) => s.experienceMode)
 
   // Initialize analytics & check initial route
@@ -583,31 +547,6 @@ function PublicPortfolio() {
     window.addEventListener('scroll', handleScroll, { passive: true })
     return () => window.removeEventListener('scroll', handleScroll)
   }, [currentView, isAboutOpen])
-
-  // Theme persistence & initialization
-  useEffect(() => {
-    try {
-      const savedTheme = (localStorage.getItem('tobi-xp-theme') || localStorage.getItem('theme')) as 'light' | 'dark' | null
-      if (savedTheme === 'light' || savedTheme === 'dark') {
-        setTheme(savedTheme)
-      } else {
-        setTheme('dark')
-      }
-    } catch {
-      setTheme('dark')
-    }
-  }, [setTheme])
-
-  useEffect(() => {
-    document.documentElement.setAttribute('data-theme', theme)
-    document.documentElement.dataset.theme = theme
-    try {
-      localStorage.setItem('tobi-xp-theme', theme)
-      localStorage.setItem('theme', theme)
-    } catch {
-      // ignore
-    }
-  }, [theme])
 
   return (
     <>

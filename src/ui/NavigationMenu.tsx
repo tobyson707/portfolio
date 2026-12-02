@@ -4,7 +4,6 @@ import { useStore } from '../store'
 import { useContentStore } from '../services/contentStore'
 import { scrollToContact, scrollToWorks } from '../utils/scroll'
 import { trackMenuInteraction, trackSocialClick } from '../services/analytics'
-import ThemeToggle from './ThemeToggle'
 import ExperienceToggle from './ExperienceToggle'
 
 export type NavSection = 'home' | 'about' | 'works' | 'store'
@@ -265,18 +264,47 @@ export default function NavigationMenu() {
 
   return (
     <>
-      {/* Top-right navigation controls group: [ FULL/QUICK ] [ LIGHT/DARK ] [ MENU ] */}
+      {/* Top-center: Full experience / Quick mode switch */}
       <AnimatePresence>
         {!isOpen && !isModalOpen && (
           <motion.div
+            key="xp-mode-dock"
+            className="xp-mode-dock"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2 }}
+          >
+            <ExperienceToggle />
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Top-right navigation controls group: [ LET'S TALK ] [ MENU ] */}
+      <AnimatePresence>
+        {!isOpen && !isModalOpen && (
+          <motion.div
+            key="nav-trigger"
             className="nav-trigger-wrapper"
             initial={{ opacity: 0, scale: 0.9 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.9 }}
             transition={{ duration: 0.2 }}
           >
-            <ExperienceToggle />
-            <ThemeToggle />
+            <button
+              type="button"
+              className="nav-talk-btn"
+              onClick={() => {
+                scrollToContact('smooth')
+                trackMenuInteraction({ action: 'click', item: 'lets-talk' })
+              }}
+              aria-label="Let's talk: go to the contact section"
+            >
+              <svg className="nav-talk-icon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 9 9 0 0 1-3.6-.75L3 20.5l1.4-4.6A8 8 0 0 1 3 11.5a8.4 8.4 0 0 1 9-8.4 8.4 8.4 0 0 1 9 8.4z" />
+              </svg>
+              <span className="nav-talk-label">LET&apos;S TALK</span>
+            </button>
             <button
               type="button"
               className="nav-trigger-btn"

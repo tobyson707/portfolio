@@ -11,6 +11,7 @@ import {
 } from '../services/analytics'
 import { isMobileDevice } from '../utils/device'
 import { getStoredExperienceMode } from '../utils/experienceMode'
+import CharacterStill from './CharacterStill'
 
 /**
  * Checks whether WebGL is safely supported by the browser/GPU.
@@ -57,33 +58,13 @@ class AboutCanvasErrorBoundary extends React.Component<
 }
 
 /**
- * High-fidelity static visual fallback representing the 3D character sculpture.
- * Used when WebGL is unsupported, context is lost, or memory is constrained on low-end mobile devices.
+ * Still render of the TOBI XP character, shown instead of the live 3D viewer in Quick mode
+ * and whenever WebGL is unavailable, the context is lost, or the viewer fails to render.
  */
-function AboutCharacterFallback({ onInteract }: { onInteract?: () => void }) {
+function AboutCharacterStill() {
   return (
-    <div className="about-fallback-container" onClick={onInteract}>
-      <div className="about-fallback-stage">
-        <div className="about-fallback-sculpture-wrap" aria-label="TOBI XP 3D Mask Sculpture">
-          <svg
-            viewBox="0 0 200 200"
-            className="about-fallback-img"
-            style={{ width: '100%', height: '100%', maxWidth: '280px', maxHeight: '280px', display: 'block', margin: 'auto' }}
-            fill="none"
-          >
-            <circle cx="100" cy="100" r="72" stroke="currentColor" strokeOpacity="0.12" strokeWidth="1" strokeDasharray="4 4" />
-            <polygon points="100,38 162,74 162,146 100,182 38,146 38,74" stroke="currentColor" strokeOpacity="0.3" strokeWidth="1.5" fill="none" />
-            <polygon points="100,56 146,84 146,138 100,166 54,138 54,84" stroke="#F15723" strokeWidth="2" fill="rgba(241,87,35,0.06)" />
-            <circle cx="100" cy="110" r="18" fill="rgba(241,87,35,0.2)" stroke="#F15723" strokeWidth="1.5" />
-            <circle cx="100" cy="110" r="6" fill="#F15723" />
-          </svg>
-        </div>
-        <div className="about-fallback-shadow" aria-hidden="true" />
-      </div>
-      <div className="about-fallback-badge">
-        <span className="about-drag-cue-dot" />
-        <span className="about-drag-cue-text">3D MASK SCULPTURE</span>
-      </div>
+    <div className="about-canvas-wrapper">
+      <CharacterStill className="about-still" landscapeOnly />
     </div>
   )
 }
@@ -186,11 +167,9 @@ function CharacterCueAnchor({
 }
 
 function About3DViewer({
-  theme,
   onInteract,
   hasInteracted,
 }: {
-  theme: 'light' | 'dark'
   onInteract: () => void
   hasInteracted: boolean
 }) {
@@ -207,7 +186,7 @@ function About3DViewer({
   }, [])
 
   if (hasContextLost) {
-    return <AboutCharacterFallback onInteract={onInteract} />
+    return <AboutCharacterStill />
   }
 
   return (
@@ -233,7 +212,7 @@ function About3DViewer({
         }}
         style={{ touchAction: 'pan-y' }}
       >
-        <color attach="background" args={[theme === 'dark' ? '#0D0D0F' : '#ffffff']} />
+        <color attach="background" args={['#0D0D0F']} />
 
         {/* Lighting system */}
         <ambientLight intensity={isMobile ? 1.4 : 1.25} color="#ffffff" />
@@ -266,7 +245,7 @@ function About3DViewer({
               <meshBasicMaterial
                 color="#000000"
                 transparent
-                opacity={theme === 'dark' ? 0.35 : 0.12}
+                opacity={0.35}
               />
             </mesh>
           )}
@@ -314,23 +293,23 @@ function About3DViewer({
 }
 
 function AboutModelSection({
-  theme,
   onInteract,
   hasInteracted,
 }: {
-  theme: 'light' | 'dark'
   onInteract: () => void
   hasInteracted: boolean
 }) {
+  const experienceMode = useStore((state) => state.experienceMode)
   const webGLSupported = useMemo(() => isWebGLAvailable(), [])
 
-  if (!webGLSupported) {
-    return <AboutCharacterFallback onInteract={onInteract} />
+  // Quick mode: the still render, no 3D model download
+  if (experienceMode === 'quick' || !webGLSupported) {
+    return <AboutCharacterStill />
   }
 
   return (
-    <AboutCanvasErrorBoundary fallback={<AboutCharacterFallback onInteract={onInteract} />}>
-      <About3DViewer theme={theme} onInteract={onInteract} hasInteracted={hasInteracted} />
+    <AboutCanvasErrorBoundary fallback={<AboutCharacterStill />}>
+      <About3DViewer onInteract={onInteract} hasInteracted={hasInteracted} />
     </AboutCanvasErrorBoundary>
   )
 }
@@ -343,7 +322,6 @@ export default function AboutPage({ onClose }: AboutPageProps) {
   const setIsAboutOpen = useStore((state) => state.setIsAboutOpen)
   const savedHomeScrollY = useStore((state) => state.savedHomeScrollY)
   const cameFromHome = useStore((state) => state.cameFromHome)
-  const theme = useStore((state) => state.theme)
   const about = useContentStore((state) => state.site.about)
   const social = useContentStore((state) => state.site.social)
   const [hasInteracted, setHasInteracted] = useState(false)
@@ -497,7 +475,6 @@ export default function AboutPage({ onClose }: AboutPageProps) {
           aria-label="3D Model Viewer"
         >
           <AboutModelSection
-            theme={theme}
             onInteract={handleInteraction}
             hasInteracted={hasInteracted}
           />

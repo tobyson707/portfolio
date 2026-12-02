@@ -72,10 +72,6 @@ export function trackAudioInteraction(_params: {
   // Static frontend audio interaction tracker
 }
 
-export function trackThemeToggle(_params: { from: 'light' | 'dark'; to: 'light' | 'dark' }): void {
-  // Static frontend theme toggle tracker
-}
-
 export function trackScrollMilestone(_milestone: 25 | 50 | 75 | 90, _page: string = 'Home'): void {
   // Static frontend scroll milestone tracker
 }
