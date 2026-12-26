@@ -334,6 +334,7 @@ export const INITIAL_SITE_CONTENT: SiteContentData = {
         links: [],
         order: 3,
         visible: true,
+        showPeriod: true,
       },
       {
         id: 'res-4',

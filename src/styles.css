@@ -609,6 +609,10 @@ canvas {
   margin-bottom: 0.6em;
 }
 
+.tl-period--below {
+  margin: 0.8em 0 0;
+}
+
 .tl-head {
   display: flex;
   align-items: center;

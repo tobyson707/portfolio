@@ -15,6 +15,8 @@ export interface ResumeEntry {
   links?: SocialLink[]
   order: number
   visible: boolean
+  /** Dates are hidden on the résumé; set true to show this entry's period */
+  showPeriod?: boolean
 }
 
 export interface ResumeSectionData {

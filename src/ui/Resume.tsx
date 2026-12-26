@@ -51,13 +51,19 @@ function Entry({ entry, index, quick }: { entry: ResumeEntry; index: number; qui
     >
       <motion.span className="tl-dot" variants={itemV} aria-hidden="true" />
       <div className="tl-body">
-        {/* entry.period is hidden per requirements */}
         <motion.div className="tl-head" variants={itemV}>
           <h3 className="tl-place">{entry.place}</h3>
         </motion.div>
         {entry.role && (
           <motion.div className="tl-role" variants={itemV}>
             {entry.role}
+          </motion.div>
+        )}
+        {/* Periods are hidden by default; an entry opts in with showPeriod.
+            Shown under the role so every company name stays on one line across the row. */}
+        {entry.showPeriod && entry.period && (
+          <motion.div className="tl-period tl-period--below" variants={itemV}>
+            {entry.period}
           </motion.div>
         )}
         {entry.links && entry.links.length > 0 && (
