@@ -10,15 +10,15 @@ import { useModalLock } from '../hooks/useModalLock'
 export type BookCategory = 'paintings' | 'sketches' | 'studies'
 
 /** Per-book wording and cover colour */
-/** perPage: how many pieces share a page; small sketches and studies go four to a page so the book stays short */
-const BOOKS: Record<BookCategory, { title: string; tagline: string; intro: string; outro: string; cover: string; perPage: 1 | 4 }> = {
+/** layout: 'pairs' puts one piece on each page; 'mixed' varies the openings between grids, single pages and spreads */
+const BOOKS: Record<BookCategory, { title: string; tagline: string; intro: string; outro: string; cover: string; layout: 'pairs' | 'mixed' }> = {
   paintings: {
     title: 'PAINTINGS',
     tagline: 'some polished stuffs',
     intro: 'Some polished stuffs.',
     outro: 'That’s all the paint for now. Or is it?',
     cover: '#2a1512',
-    perPage: 1,
+    layout: 'pairs',
   },
   sketches: {
     title: 'SKETCHES',
@@ -26,7 +26,7 @@ const BOOKS: Record<BookCategory, { title: string; tagline: string; intro: strin
     intro: 'A few rough ideas that made it out of my head.',
     outro: 'Thanks for flipping through.',
     cover: '#19191c',
-    perPage: 4,
+    layout: 'mixed',
   },
   studies: {
     title: 'STUDIES',
@@ -34,7 +34,7 @@ const BOOKS: Record<BookCategory, { title: string; tagline: string; intro: strin
     intro: 'Random studies.',
     outro: 'Still figuring things out. That’s the fun part.',
     cover: '#13221f',
-    perPage: 4,
+    layout: 'mixed',
   },
 }
 type BookInfo = (typeof BOOKS)[BookCategory]
@@ -93,21 +93,62 @@ function isWide(image: IllustrationImage): boolean {
 
 type PageSpec = { kind: 'cover' } | { kind: 'back' } | { kind: 'half'; opening: number; side: 'left' | 'right' }
 
+// The rhythm of a mixed book after its first opening: g = four-piece grid page, s = one piece on the page,
+// spread = one piece across both pages
+const MIXED_PATTERN: Array<['g' | 's', 'g' | 's'] | 'spread'> = [
+  ['s', 's'],
+  ['g', 'g'],
+  'spread',
+  ['g', 's'],
+  ['s', 'g'],
+  'spread',
+  ['g', 'g'],
+  ['s', 's'],
+]
+
+function buildMixedOpenings(images: IllustrationImage[], book: BookInfo): Opening[] {
+  const blank: PageItem = { kind: 'blank' }
+  const toItem = (image: IllustrationImage): SketchItem => ({ kind: 'sketch', image, number: 0 })
+  // Wide pieces always get a spread; they wait for the next spread in the rhythm
+  const wide = images.filter(isWide).map(toItem)
+  const queue = images.filter((image) => !isWide(image)).map(toItem)
+  const page = (type: 'g' | 's'): PageItem => {
+    if (queue.length === 0) return blank
+    if (type === 's') return queue.shift() ?? blank
+    return { kind: 'grid', items: queue.splice(0, 4) }
+  }
+  const openings: Opening[] = [{ left: { kind: 'intro', count: images.length, book }, right: page('g') }]
+  for (let i = 0; queue.length > 0 || wide.length > 0; i++) {
+    const step = MIXED_PATTERN[i % MIXED_PATTERN.length]
+    if (step === 'spread') {
+      const full = wide.shift() ?? queue.shift()
+      if (full) openings.push({ left: blank, right: blank, full })
+      continue
+    }
+    if (queue.length === 0) continue
+    openings.push({ left: page(step[0]), right: page(step[1]) })
+  }
+  return openings
+}
+
+/** Number the pieces in the order they appear in the book, which the layout can change */
+function renumber(openings: Opening[]): Opening[] {
+  let n = 0
+  const num = (item: PageItem): PageItem => {
+    if (item.kind === 'sketch') return { ...item, number: ++n }
+    if (item.kind === 'grid') return { ...item, items: item.items.map((piece) => ({ ...piece, number: ++n })) }
+    return item
+  }
+  return openings.map((o) => {
+    if (o.full) return { ...o, full: { ...o.full, number: ++n } }
+    const left = num(o.left)
+    return { left, right: num(o.right) }
+  })
+}
+
 function buildOpenings(images: IllustrationImage[], book: BookInfo): Opening[] {
   const blank: PageItem = { kind: 'blank' }
-  if (book.perPage > 1) {
-    // Several pieces to a page: no full-spread pieces, everything goes into the page grids in order
-    const pages: PageItem[] = [{ kind: 'intro', count: images.length, book }]
-    for (let i = 0; i < images.length; i += book.perPage) {
-      pages.push({
-        kind: 'grid',
-        items: images.slice(i, i + book.perPage).map((image, k) => ({ kind: 'sketch', image, number: i + k + 1 })),
-      })
-    }
-    const grid: Opening[] = []
-    for (let i = 0; i < pages.length; i += 2) grid.push({ left: pages[i], right: pages[i + 1] ?? blank })
-    return grid
-  }
+  if (book.layout === 'mixed') return renumber(buildMixedOpenings(images, book))
   const openings: Opening[] = []
   let left: PageItem | null = { kind: 'intro', count: images.length, book }
   // A wide piece that arrives while a page is waiting for its partner is held back one opening,
@@ -136,14 +177,7 @@ function buildOpenings(images: IllustrationImage[], book: BookInfo): Opening[] {
   })
   if (left) openings.push({ left, right: blank })
   flushHeld()
-  // Number the pieces in the order they appear in the book, since a held-back wide piece changes it
-  let n = 0
-  return openings.map((o) => {
-    const num = (item: PageItem): PageItem => (item.kind === 'sketch' ? { ...item, number: ++n } : item)
-    if (o.full) return { ...o, full: { ...o.full, number: ++n } }
-    const left = num(o.left)
-    return { left, right: num(o.right) }
-  })
+  return renumber(openings)
 }
 
 function buildPages(openings: Opening[]): PageSpec[] {
@@ -248,9 +282,9 @@ function drawItem(ctx: CanvasRenderingContext2D, item: PageItem, x0: number, img
     return
   }
   if (item.kind === 'grid') {
-    // Two by two, each piece whole inside its cell
-    const margin = TEX_W * 0.07
-    const gap = TEX_W * 0.04
+    // Two by two, each piece filling its cell
+    const margin = TEX_W * 0.05
+    const gap = TEX_W * 0.025
     const cellW = (TEX_W - margin * 2 - gap) / 2
     const cellH = (TEX_H - margin * 2 - gap) / 2
     item.items.forEach((piece, k) => {
@@ -258,22 +292,13 @@ function drawItem(ctx: CanvasRenderingContext2D, item: PageItem, x0: number, img
       if (!img) return
       const cx = x0 + margin + (k % 2) * (cellW + gap)
       const cy = margin + Math.floor(k / 2) * (cellH + gap)
-      drawContained(ctx, img, cx, cy, cellW, cellH)
+      drawFilled(ctx, img, cx, cy, cellW, cellH)
     })
     return
   }
   if (item.kind !== 'sketch') return
   const img = imgs.get(item)
   if (img) drawFilled(ctx, img, x0, 0, TEX_W, TEX_H)
-}
-
-/** Draw the whole image, as large as fits, centred in the box */
-function drawContained(ctx: CanvasRenderingContext2D, img: HTMLImageElement, x: number, y: number, w: number, h: number) {
-  if (img.naturalWidth <= 0) return
-  const scale = Math.min(w / img.naturalWidth, h / img.naturalHeight)
-  const iw = img.naturalWidth * scale
-  const ih = img.naturalHeight * scale
-  ctx.drawImage(img, x + (w - iw) / 2, y + (h - ih) / 2, iw, ih)
 }
 
 // Most pieces are square or 4:5 on a slightly taller page, so filling it trims only a sliver.
