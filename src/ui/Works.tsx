@@ -16,6 +16,8 @@ import BrandingGallery from './BrandingGallery'
 import ProductDesignView from './ProductDesignView'
 import SturvsCanvas from './SturvsCanvas'
 import Sketchbook, { type BookCategory } from './Sketchbook'
+import IllustrationsRoom from './IllustrationsRoom'
+import DesignsDesktop, { type DesignFolder } from './DesignsDesktop'
 import { CategoryList, CategoryRow, FloatingCategoryCard } from './CategoryList'
 import {
   type CategoryPersonality,
@@ -44,6 +46,57 @@ const EASE = [0.22, 1, 0.36, 1]
 const NESTED_OVERLAY_SELECTOR = '.wk-viewer-root, .product-detail-modal-root, .sturvs-artwork-viewer, .sb-editor'
 
 // 一张全高板块卡：左侧分类信息，右侧配图，下方紧跟作品清单
+type Room = 'illustrations' | 'designs'
+
+/** Full experience: each half of Works is one big door into its room */
+function SectionDoor({ section, onEnter, innerRef }: { section: WorkSection; onEnter: (room: Room) => void; innerRef?: Ref<HTMLDivElement> }) {
+  const room: Room = section.id === 'ad' || section.no === '01' || section.title?.toUpperCase().includes('ILLUSTRATION') ? 'illustrations' : 'designs'
+  const cover = room === 'illustrations' ? '/images/works/Illustrations/Illustrations.webp' : '/images/works/Illustrations/designs.webp'
+  const [coverError, setCoverError] = useState(false)
+  const contents = (section.items ?? []).map((item) => item.name)
+  return (
+    <div className="wk-card wk-door-card" ref={innerRef}>
+      <button
+        type="button"
+        className={`wk-door wk-door--${room}`}
+        onClick={() => onEnter(room)}
+        aria-label={room === 'illustrations' ? 'Open the illustrations sketchbooks' : 'Open the designs desktop'}
+      >
+        <span className="wk-door-head">
+          <span className="wk-card-no">{section.no}</span>
+          <span className="wk-door-title">{section.title}</span>
+          <span className="wk-card-tagline">{section.tagline}</span>
+        </span>
+        <span className="wk-door-media">
+          {!coverError && (
+            <ResponsiveImg
+              src={cover}
+              sizes="(max-width: 900px) 90vw, 45vw"
+              maxWidth={isMobileDevice() ? 960 : 1600}
+              alt=""
+              loading="lazy"
+              decoding="async"
+              draggable={false}
+              onError={() => setCoverError(true)}
+            />
+          )}
+          <span className="wk-door-cta">
+            {room === 'illustrations' ? 'Open the sketchbooks' : 'Boot up the desktop'}
+            <span aria-hidden="true">→</span>
+          </span>
+        </span>
+        {contents.length > 0 && (
+          <span className="wk-door-contents">
+            {contents.map((name) => (
+              <span key={name}>{name}</span>
+            ))}
+          </span>
+        )}
+      </button>
+    </div>
+  )
+}
+
 function SectionCard({
   section,
   data,
@@ -535,6 +588,10 @@ export default function Works({
   const count = sections.length
 
   const [active, setActive] = useState<WorkListItem | null>(null) // 当前打开详情的作品 item
+  // Full experience: the room (Illustrations desk or Designs desktop) that details open on top of
+  const [room, setRoom] = useState<Room | null>(null)
+  const roomRef = useRef(room)
+  roomRef.current = room
 
   // 竖滚 pin 转横移：测量整排卡片的实际可横移距离（px），竖滚进度 → 横移
   const galleryRef = useRef<HTMLDivElement>(null)
@@ -654,7 +711,15 @@ export default function Works({
   const worksTitleOpacity = useTransform(scrollYProgress, [0.75, 0.96], [1, 0])
 
   // 详情打开时锁滚动 + 隐藏全局浮动控件 (如 Back to Top 和 Navigation Menu)：ref-counted modal lock
-  useModalLock(Boolean(active))
+  useModalLock(Boolean(active || room))
+
+  // With a room open and nothing on top of it, Back leaves the room
+  useEffect(() => {
+    if (!room || active) return
+    const onPop = () => setRoom(null)
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+  }, [room, active])
 
   // ESC 关闭 + 返回手势关闭 + 音频分类环境联动
   useEffect(() => {
@@ -726,11 +791,37 @@ export default function Works({
     setActive(null)
     if (typeof window !== 'undefined' && window.location.hash) {
       try {
-        window.history.replaceState(null, '', window.location.pathname + window.location.search)
+        // Inside a room, the address goes back to the room's
+        window.history.replaceState(null, '', window.location.pathname + window.location.search + (roomRef.current ? `#${roomRef.current}` : ''))
       } catch {
         // ignore
       }
     }
+  }
+
+  const openRoom = (next: Room) => {
+    setActivePersonality(null)
+    setRoom(next)
+    window.history.pushState({ modal: next }, '', `#${next}`)
+  }
+  const closeRoom = useCallback(() => {
+    setRoom(null)
+    if (window.location.hash) window.history.replaceState(null, '', window.location.pathname + window.location.search)
+  }, [])
+
+  // Rooms open the same items the category lists did, so tracking and detail views stay the same
+  const findItem = (slug: string, name: string): WorkListItem => {
+    for (const section of sections) {
+      const found = section.items?.find((item) => item.slug === slug)
+      if (found) return found
+    }
+    return { name, slug } as WorkListItem
+  }
+  const BOOK_NAMES: Record<BookCategory, string> = { paintings: 'Paintings', sketches: 'Sketches', studies: 'Studies' }
+  const DESIGN_ITEMS: Record<DesignFolder, [string, string]> = {
+    branding: ['branding-identity', 'Branding & Identity'],
+    product: ['product-design', 'Product Design'],
+    sturvs: ['sturvs', 'STURVS'],
   }
 
   const handleHoverItem = useCallback((item: WorkListItem | null) => {
@@ -819,14 +910,7 @@ export default function Works({
 
             <motion.div className="wk-track" ref={trackRef} style={{ x }}>
               {sections.map((s, idx) => (
-                <SectionCard
-                  key={s.id}
-                  section={s}
-                  data={resolvedData}
-                  onOpen={openDetail}
-                  onHoverItem={handleHoverItem}
-                  innerRef={idx === 0 ? firstCardRef : undefined}
-                />
+                <SectionDoor key={s.id} section={s} onEnter={openRoom} innerRef={idx === 0 ? firstCardRef : undefined} />
               ))}
               <Contact content={{ ...SITE_CONTENT.contact, ...siteContent.contact }} />
             </motion.div>
@@ -878,6 +962,24 @@ export default function Works({
         resetKey={active}
         onError={() => closeDetail()}
       >
+      <AnimatePresence>
+        {!quick && room === 'illustrations' && (
+          <IllustrationsRoom
+            key="illustrations-room"
+            covered={Boolean(active)}
+            onOpenBook={(category) => openDetail(findItem(category, BOOK_NAMES[category]))}
+            onClose={closeRoom}
+          />
+        )}
+        {!quick && room === 'designs' && (
+          <DesignsDesktop
+            key="designs-desktop"
+            covered={Boolean(active)}
+            onLaunch={(folder) => openDetail(findItem(...DESIGN_ITEMS[folder]))}
+            onClose={closeRoom}
+          />
+        )}
+      </AnimatePresence>
       <AnimatePresence>
         {active && isBranding && <BrandingGallery key="branding-gallery" onClose={closeDetail} />}
         {active && isProductDesign && (
