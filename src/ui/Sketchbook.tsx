@@ -39,7 +39,7 @@ type BookInfo = (typeof BOOKS)[BookCategory]
  * Paintings, Sketches and Studies as 3D sketchbooks: a closed book floats on a dark desk, opens when clicked,
  * and its pages are turned by dragging, the arrow buttons or the arrow keys.
  *
- * Every opening shows one sketch laid across both pages, like a picture book. Leaf i carries
+ * Every opening shows two pieces, one on each page; the intro shares the first opening. Leaf i carries
  * page 2i on its front (right-hand side while unturned) and page 2i + 1 on its back (left-hand
  * side once turned), so opening j (0-based) is the back of leaf j plus the front of leaf j + 1.
  * Only the openings near the current one are drawn into textures, so memory stays bounded on phones.
@@ -58,12 +58,26 @@ const ACCENT = '#F15723'
 const LOAD_RADIUS = 2
 const KEEP_RADIUS = 5
 
-type Opening = { kind: 'intro'; count: number; book: BookInfo } | { kind: 'sketch'; image: IllustrationImage; number: number }
+type PageItem =
+  | { kind: 'intro'; count: number; book: BookInfo }
+  | { kind: 'sketch'; image: IllustrationImage; number: number }
+  | { kind: 'blank' }
+
+/** One opening: a piece (or the intro) on each page */
+type Opening = { left: PageItem; right: PageItem }
 
 type PageSpec = { kind: 'cover' } | { kind: 'back' } | { kind: 'half'; opening: number; side: 'left' | 'right' }
 
-function buildOpenings(sketches: IllustrationImage[], book: BookInfo): Opening[] {
-  return [{ kind: 'intro', count: sketches.length, book }, ...sketches.map((image, i) => ({ kind: 'sketch' as const, image, number: i + 1 }))]
+function buildOpenings(images: IllustrationImage[], book: BookInfo): Opening[] {
+  const items: PageItem[] = [
+    { kind: 'intro', count: images.length, book },
+    ...images.map((image, i) => ({ kind: 'sketch' as const, image, number: i + 1 })),
+  ]
+  const openings: Opening[] = []
+  for (let i = 0; i < items.length; i += 2) {
+    openings.push({ left: items[i], right: items[i + 1] ?? { kind: 'blank' } })
+  }
+  return openings
 }
 
 function buildPages(openings: Opening[]): PageSpec[] {
@@ -149,41 +163,50 @@ function drawCover(kind: 'cover' | 'back', book: BookInfo): HTMLCanvasElement {
   return canvas
 }
 
-/** One opening, two pages wide: the sketch is centred across both pages, uncropped. */
-function drawOpening(opening: Opening, img?: HTMLImageElement): HTMLCanvasElement {
+/** Draw one page's content into the half of an opening canvas that starts at x0 */
+function drawItem(ctx: CanvasRenderingContext2D, item: PageItem, x0: number, side: 'left' | 'right', img?: HTMLImageElement) {
+  const cx = x0 + TEX_W / 2
+  if (item.kind === 'intro') {
+    ctx.fillStyle = INK
+    ctx.textAlign = 'center'
+    ctx.font = '800 72px Poppins, system-ui, sans-serif'
+    const title = item.book.title.charAt(0) + item.book.title.slice(1).toLowerCase()
+    ctx.fillText(title, cx, TEX_H * 0.42)
+    ctx.font = '400 28px Poppins, system-ui, sans-serif'
+    ctx.fillStyle = '#4a4642'
+    const lines = wrapLines(ctx, item.book.intro, TEX_W * 0.74)
+    lines.forEach((line, i) => ctx.fillText(line, cx, TEX_H * 0.42 + 62 + i * 40))
+    ctx.fillText(`${item.count} of them. Flip through.`, cx, TEX_H * 0.42 + 62 + lines.length * 40 + 16)
+    ctx.fillStyle = ACCENT
+    ctx.fillRect(cx - 28, TEX_H * 0.42 + 62 + lines.length * 40 + 56, 56, 5)
+    return
+  }
+  if (item.kind !== 'sketch') return
+  const margin = TEX_W * 0.09
+  const boxW = TEX_W - margin * 2
+  const boxH = TEX_H - margin * 2 - 40
+  if (img && img.naturalWidth > 0) {
+    const scale = Math.min(boxW / img.naturalWidth, boxH / img.naturalHeight)
+    const iw = img.naturalWidth * scale
+    const ih = img.naturalHeight * scale
+    ctx.drawImage(img, x0 + margin + (boxW - iw) / 2, margin + (boxH - ih) / 2, iw, ih)
+  }
+  // Page number in the outer bottom corner
+  ctx.fillStyle = '#7a756f'
+  ctx.font = '500 22px Poppins, system-ui, sans-serif'
+  ctx.textAlign = side === 'left' ? 'left' : 'right'
+  ctx.fillText(String(item.number).padStart(2, '0'), side === 'left' ? x0 + margin : x0 + TEX_W - margin, TEX_H - margin * 0.5)
+}
+
+/** One opening, two pages wide: a piece on each page, uncropped */
+function drawOpening(opening: Opening, imgs: { left?: HTMLImageElement; right?: HTMLImageElement } = {}): HTMLCanvasElement {
   const w = TEX_W * 2
   const canvas = makeCanvas(w, TEX_H)
   const ctx = canvas.getContext('2d')
   if (!ctx) return canvas
   paintPaper(ctx, w, TEX_H, PAPER, 0.045)
-
-  if (opening.kind === 'intro') {
-    ctx.fillStyle = INK
-    ctx.textAlign = 'center'
-    ctx.font = '800 92px Poppins, system-ui, sans-serif'
-    const title = opening.book.title.charAt(0) + opening.book.title.slice(1).toLowerCase()
-    ctx.fillText(title, w / 2, TEX_H * 0.44)
-    ctx.font = '400 32px Poppins, system-ui, sans-serif'
-    ctx.fillStyle = '#4a4642'
-    ctx.fillText(opening.book.intro, w / 2, TEX_H * 0.44 + 70)
-    ctx.fillText(`${opening.count} of them. Flip through.`, w / 2, TEX_H * 0.44 + 118)
-    ctx.fillStyle = ACCENT
-    ctx.fillRect(w / 2 - 28, TEX_H * 0.44 + 160, 56, 5)
-  } else {
-    const margin = TEX_W * 0.07
-    const boxW = w - margin * 2
-    const boxH = TEX_H - margin * 2 - 40
-    if (img && img.naturalWidth > 0) {
-      const scale = Math.min(boxW / img.naturalWidth, boxH / img.naturalHeight)
-      const iw = img.naturalWidth * scale
-      const ih = img.naturalHeight * scale
-      ctx.drawImage(img, margin + (boxW - iw) / 2, margin + (boxH - ih) / 2, iw, ih)
-    }
-    ctx.fillStyle = '#7a756f'
-    ctx.font = '500 22px Poppins, system-ui, sans-serif'
-    ctx.textAlign = 'right'
-    ctx.fillText(String(opening.number).padStart(2, '0'), w - margin, TEX_H - margin * 0.6)
-  }
+  drawItem(ctx, opening.left, 0, 'left', imgs.left)
+  drawItem(ctx, opening.right, TEX_W, 'right', imgs.right)
 
   // Soft shadow in the gutter so the fold reads
   const gutter = ctx.createLinearGradient(w / 2 - 60, 0, w / 2 + 60, 0)
@@ -513,23 +536,33 @@ export default function Sketchbook({ category, onClose }: { category: BookCatego
     for (let j = Math.max(0, current - LOAD_RADIUS); j <= Math.min(openings.length - 1, current + LOAD_RADIUS); j++) {
       const opening = openings[j]
       if (textures.current.has(2 * j + 2) || loading.current.has(j)) continue
-      if (opening.kind !== 'sketch') {
+      const sides = (['left', 'right'] as const).filter((side) => opening[side].kind === 'sketch')
+      if (sides.length === 0) {
         setOpening(j, drawOpening(opening))
         continue
       }
       loading.current.add(j)
-      const img = new Image()
-      img.decoding = 'async'
-      img.src = getResponsiveImage(opening.image.src, { maxWidth: 1600, includeOriginal: false }).src
-      // Drawn even when the image fails, so the opening keeps its number instead of staying blank
-      const finish = (ok: boolean) => {
-        loading.current.delete(j)
-        // Loads finish after a page turn too: keep them, unless the book has closed
-        if (!mounted.current) return
-        setOpening(j, drawOpening(opening, ok ? img : undefined))
-      }
-      img.onload = () => finish(true)
-      img.onerror = () => finish(false)
+      // Both pieces load together; a failed one leaves its page with just the number
+      const loaded: { left?: HTMLImageElement; right?: HTMLImageElement } = {}
+      let pending = sides.length
+      sides.forEach((side) => {
+        const item = opening[side]
+        if (item.kind !== 'sketch') return
+        const img = new Image()
+        img.decoding = 'async'
+        img.src = getResponsiveImage(item.image.src, { maxWidth: 960, includeOriginal: false }).src
+        const done = (ok: boolean) => {
+          if (ok) loaded[side] = img
+          pending -= 1
+          if (pending > 0) return
+          loading.current.delete(j)
+          // Loads finish after a page turn too: keep them, unless the book has closed
+          if (!mounted.current) return
+          setOpening(j, drawOpening(opening, loaded))
+        }
+        img.onload = () => done(true)
+        img.onerror = () => done(false)
+      })
     }
   }, [target, glReady, openings, applyTexture])
 
@@ -611,7 +644,12 @@ export default function Sketchbook({ category, onClose }: { category: BookCatego
 
   // Which sketch is showing (opening j is visible when j + 1 leaves are turned)
   const currentOpening = opened && target > 0 && target < leafCount ? openings[target - 1] : null
-  const visiblePages = currentOpening?.kind === 'sketch' ? `${currentOpening.number}` : null
+  const visiblePages = (() => {
+    if (!currentOpening) return null
+    const nums = [currentOpening.left, currentOpening.right].flatMap((item) => (item.kind === 'sketch' ? [item.number] : []))
+    if (nums.length === 0) return null
+    return nums.length === 1 ? `${nums[0]}` : `${nums[0]}–${nums[1]}`
+  })()
 
   const sketchCount = images.length
   const atEnd = target === leafCount
