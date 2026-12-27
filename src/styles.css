@@ -9488,6 +9488,9 @@ canvas {
     radial-gradient(ellipse at 50% 42%, rgba(255, 255, 255, 0.07), transparent 62%),
     repeating-linear-gradient(115deg, rgba(255, 255, 255, 0.018) 0 2px, transparent 2px 9px),
     #0e0e10;
+  /* The brush-stroke desk drawn by the component replaces the image layers above */
+  background-size: cover;
+  background-position: center;
 }
 
 .sketchbook-stage {

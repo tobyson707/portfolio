@@ -46,12 +46,14 @@ type BookInfo = (typeof BOOKS)[BookCategory]
  */
 
 const PAGE_W = 1
-const PAGE_H = 1.36
-const LEAF_GAP = 0.0032
+// Board-book proportions: a little taller than wide, with big rounded outer corners
+const PAGE_H = 1.12
+const CORNER_R = 0.1
+const LEAF_GAP = 0.0012
 const SEGMENTS = 28
 const TEX_W = 768
 const TEX_H = Math.round(TEX_W * (PAGE_H / PAGE_W))
-const PAPER = '#efe9dd'
+const PAPER = '#ffffff'
 const INK = '#1d1b19'
 const ACCENT = '#F15723'
 // Openings within this distance of the current one get real textures; beyond KEEP they are freed
@@ -204,17 +206,17 @@ function drawOpening(opening: Opening, imgs: { left?: HTMLImageElement; right?: 
   const canvas = makeCanvas(w, TEX_H)
   const ctx = canvas.getContext('2d')
   if (!ctx) return canvas
-  paintPaper(ctx, w, TEX_H, PAPER, 0.045)
+  paintPaper(ctx, w, TEX_H, PAPER, 0.012)
   drawItem(ctx, opening.left, 0, 'left', imgs.left)
   drawItem(ctx, opening.right, TEX_W, 'right', imgs.right)
 
-  // Soft shadow in the gutter so the fold reads
-  const gutter = ctx.createLinearGradient(w / 2 - 60, 0, w / 2 + 60, 0)
+  // A faint fold line, as on a board book
+  const gutter = ctx.createLinearGradient(w / 2 - 24, 0, w / 2 + 24, 0)
   gutter.addColorStop(0, 'rgba(0,0,0,0)')
-  gutter.addColorStop(0.5, 'rgba(0,0,0,0.16)')
+  gutter.addColorStop(0.5, 'rgba(0,0,0,0.07)')
   gutter.addColorStop(1, 'rgba(0,0,0,0)')
   ctx.fillStyle = gutter
-  ctx.fillRect(w / 2 - 60, 0, 120, TEX_H)
+  ctx.fillRect(w / 2 - 24, 0, 48, TEX_H)
   return canvas
 }
 
@@ -235,14 +237,59 @@ function pageFromOpening(opening: HTMLCanvasElement, side: 'left' | 'right'): HT
  * Pages glow with their own texture (true paper and ink colours whatever the lighting) and keep a
  * little light on top, so a curling page still shades as it bends.
  */
-function makePageMaterial(side: THREE.Side) {
+function makePageMaterial(side: THREE.Side, cornerMask: THREE.Texture) {
   return new THREE.MeshStandardMaterial({
     color: '#ffffff',
     emissive: '#ffffff',
     emissiveIntensity: 0.82,
     roughness: 0.95,
+    alphaMap: cornerMask,
+    alphaTest: 0.5,
     side,
   })
+}
+
+/**
+ * Rounds the outer corners of every page. It is sampled by UV, and u = 1 is the edge away from the
+ * spine on both faces of a leaf, so one mask serves fronts, backs and covers.
+ */
+function makeCornerMask(): THREE.Texture {
+  const canvas = makeCanvas(256, Math.round(256 * (PAGE_H / PAGE_W)))
+  const ctx = canvas.getContext('2d')
+  if (ctx) {
+    const { width: w, height: h } = canvas
+    const r = (CORNER_R / PAGE_W) * w
+    ctx.fillStyle = '#000'
+    ctx.fillRect(0, 0, w, h)
+    ctx.fillStyle = '#fff'
+    ctx.beginPath()
+    ctx.moveTo(0, 0)
+    ctx.lineTo(w - r, 0)
+    ctx.quadraticCurveTo(w, 0, w, r)
+    ctx.lineTo(w, h - r)
+    ctx.quadraticCurveTo(w, h, w - r, h)
+    ctx.lineTo(0, h)
+    ctx.closePath()
+    ctx.fill()
+  }
+  return new THREE.CanvasTexture(canvas)
+}
+
+/** The page block's outline: square at the spine (x = 0), rounded on the outer edge, slightly inset */
+function makeBlockShape(): THREE.Shape {
+  const inset = 0.006
+  const w = PAGE_W - inset
+  const h = PAGE_H / 2 - inset
+  const r = CORNER_R
+  const shape = new THREE.Shape()
+  shape.moveTo(0, -h)
+  shape.lineTo(w - r, -h)
+  shape.quadraticCurveTo(w, -h, w, -h + r)
+  shape.lineTo(w, h - r)
+  shape.quadraticCurveTo(w, h, w - r, h)
+  shape.lineTo(0, h)
+  shape.closePath()
+  return shape
 }
 
 function toTexture(canvas: HTMLCanvasElement, anisotropy: number) {
@@ -353,6 +400,11 @@ function Book({
   const book = useRef<THREE.Group>(null)
   const inner = useRef<THREE.Group>(null)
   const rightBlock = useRef<THREE.Mesh>(null)
+  const blockGeometry = useMemo(
+    () => new THREE.ExtrudeGeometry(makeBlockShape(), { depth: 1, bevelEnabled: false, curveSegments: 10 }),
+    []
+  )
+  useEffect(() => () => blockGeometry.dispose(), [blockGeometry])
   const leftBlock = useRef<THREE.Mesh>(null)
   const { camera, size, gl } = useThree()
   const camDist = useRef(0)
@@ -367,13 +419,13 @@ function Book({
     const elapsed = frame.clock.elapsedTime
 
     // Closed: tilted on the desk and drifting gently. Open: flat and facing the viewer.
-    const tiltX = s.opened ? 0 : -0.72 + Math.sin(elapsed * 0.6) * 0.03
-    const tiltY = s.opened ? 0 : 0.22 + Math.sin(elapsed * 0.4) * 0.04
-    const tiltZ = s.opened ? 0 : 0.16
+    const tiltX = s.opened ? 0 : -0.98 + Math.sin(elapsed * 0.6) * 0.025
+    const tiltY = s.opened ? 0 : 0.1 + Math.sin(elapsed * 0.4) * 0.03
+    const tiltZ = s.opened ? 0 : 0.42
     b.rotation.x += (tiltX - b.rotation.x) * k
     b.rotation.y += (tiltY - b.rotation.y) * k
     b.rotation.z += (tiltZ - b.rotation.z) * k
-    const scale = s.opened ? 1 : 0.78
+    const scale = s.opened ? 1 : 0.86
     b.scale.setScalar(b.scale.x + (scale - b.scale.x) * k)
 
     // Keep whatever is visible centred: the closed front cover, the open spread or the back cover
@@ -388,13 +440,13 @@ function Book({
     if (rightBlock.current) {
       const d = Math.max(right - 1, 0) * LEAF_GAP + 0.0001
       rightBlock.current.scale.z = d
-      rightBlock.current.position.z = -d / 2 - LEAF_GAP * 0.5
+      rightBlock.current.position.z = -d - LEAF_GAP * 0.5
       rightBlock.current.visible = right > 1
     }
     if (leftBlock.current) {
       const d = Math.max(left - 1, 0) * LEAF_GAP + 0.0001
       leftBlock.current.scale.z = d
-      leftBlock.current.position.z = -d / 2 - LEAF_GAP * 0.5
+      leftBlock.current.position.z = -d - LEAF_GAP * 0.5
       leftBlock.current.visible = left > 1
     }
 
@@ -403,7 +455,8 @@ function Book({
     const aspect = size.width / size.height
     const halfFov = THREE.MathUtils.degToRad(cam.fov / 2)
     const showingSpread = s.opened && turned > 0 && turned < leafCount
-    const fitW = (showingSpread ? PAGE_W * 2 : PAGE_W) * 1.12
+    // Room for the side arrows on wide screens; phones keep the pages as large as possible
+    const fitW = (showingSpread ? PAGE_W * 2 : PAGE_W) * (aspect < 0.9 ? 1.08 : 1.24)
     const fitH = PAGE_H * 1.3
     const dist = Math.max(fitH / 2 / Math.tan(halfFov), fitW / 2 / (Math.tan(halfFov) * aspect))
     camDist.current = camDist.current === 0 ? dist : camDist.current + (dist - camDist.current) * k
@@ -421,13 +474,11 @@ function Book({
       }}
     >
       <group ref={inner}>
-      <mesh ref={rightBlock} position={[PAGE_W / 2, 0, 0]}>
-        <boxGeometry args={[PAGE_W * 0.992, PAGE_H * 0.988, 1]} />
-        <meshBasicMaterial color="#cfc8b9" />
+      <mesh ref={rightBlock} geometry={blockGeometry}>
+        <meshBasicMaterial color="#d8d8d8" side={THREE.DoubleSide} />
       </mesh>
-      <mesh ref={leftBlock} position={[-PAGE_W / 2, 0, 0]}>
-        <boxGeometry args={[PAGE_W * 0.992, PAGE_H * 0.988, 1]} />
-        <meshBasicMaterial color="#cfc8b9" />
+      <mesh ref={leftBlock} geometry={blockGeometry} scale={[-1, 1, 1]}>
+        <meshBasicMaterial color="#d8d8d8" side={THREE.DoubleSide} />
       </mesh>
       {materials.map((m, i) => (
         <Leaf key={i} index={i} leafCount={leafCount} state={state} materials={m} />
@@ -438,6 +489,30 @@ function Book({
 }
 
 /* ------------------------------------------------------------------- view */
+
+/** A dark desk with loose brush strokes, drawn once when the book opens */
+function makeDeskBackground(): string | null {
+  if (typeof document === 'undefined') return null
+  const canvas = makeCanvas(1400, 900)
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return null
+  ctx.fillStyle = '#0d0d0f'
+  ctx.fillRect(0, 0, canvas.width, canvas.height)
+  ctx.lineCap = 'round'
+  for (let i = 0; i < 170; i++) {
+    const x = Math.random() * canvas.width
+    const y = Math.random() * canvas.height
+    const len = 30 + Math.random() * 190
+    const angle = (-58 + (Math.random() - 0.5) * 14) * (Math.PI / 180)
+    ctx.strokeStyle = Math.random() > 0.35 ? `rgba(0,0,0,${0.35 + Math.random() * 0.4})` : `rgba(255,255,255,${0.015 + Math.random() * 0.025})`
+    ctx.lineWidth = 2 + Math.random() * 12
+    ctx.beginPath()
+    ctx.moveTo(x, y)
+    ctx.lineTo(x + Math.cos(angle) * len, y + Math.sin(angle) * len)
+    ctx.stroke()
+  }
+  return canvas.toDataURL('image/jpeg', 0.85)
+}
 
 export default function Sketchbook({ category, onClose }: { category: BookCategory; onClose: () => void }) {
   useModalLock()
@@ -456,13 +531,14 @@ export default function Sketchbook({ category, onClose }: { category: BookCatego
   state.current.opened = opened
 
   // One front and one back material per leaf; maps are swapped in as openings load
+  const cornerMask = useMemo(() => makeCornerMask(), [])
   const materials = useMemo(
     () =>
       Array.from({ length: leafCount }, () => ({
-        front: makePageMaterial(THREE.FrontSide),
-        back: makePageMaterial(THREE.BackSide),
+        front: makePageMaterial(THREE.FrontSide, cornerMask),
+        back: makePageMaterial(THREE.BackSide, cornerMask),
       })),
-    [leafCount]
+    [leafCount, cornerMask]
   )
 
   // Texture cache: page index -> texture. Plain paper stands in while a sketch loads.
@@ -477,7 +553,7 @@ export default function Sketchbook({ category, onClose }: { category: BookCatego
     if (!paper.current) {
       const blank = makeCanvas(TEX_W, TEX_H)
       const ctx = blank.getContext('2d')
-      if (ctx) paintPaper(ctx, TEX_W, TEX_H, PAPER, 0.045)
+      if (ctx) paintPaper(ctx, TEX_W, TEX_H, PAPER, 0.012)
       paper.current = toTexture(blank, anisotropy.current)
     }
     setGlReady(true)
@@ -580,8 +656,9 @@ export default function Sketchbook({ category, onClose }: { category: BookCatego
         m.front.dispose()
         m.back.dispose()
       })
+      cornerMask.dispose()
     }
-  }, [materials])
+  }, [materials, cornerMask])
 
   const open = useCallback(() => {
     setOpened(true)
@@ -654,10 +731,13 @@ export default function Sketchbook({ category, onClose }: { category: BookCatego
   const sketchCount = images.length
   const atEnd = target === leafCount
 
+  const deskBackground = useMemo(() => makeDeskBackground(), [])
+
   // Rendered on <body> so it covers the fixed hero frame, logo and sound button
   return createPortal(
     <motion.div
       className="sketchbook-overlay"
+      style={deskBackground ? { backgroundImage: `radial-gradient(ellipse at 50% 45%, rgba(255,255,255,0.05), transparent 65%), url(${deskBackground})` } : undefined}
       role="dialog"
       aria-modal="true"
       aria-label={`${book.title} sketchbook`}
