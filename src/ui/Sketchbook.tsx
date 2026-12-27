@@ -10,13 +10,15 @@ import { useModalLock } from '../hooks/useModalLock'
 export type BookCategory = 'paintings' | 'sketches' | 'studies'
 
 /** Per-book wording and cover colour */
-const BOOKS: Record<BookCategory, { title: string; tagline: string; intro: string; outro: string; cover: string }> = {
+/** perPage: how many pieces share a page; small sketches and studies go four to a page so the book stays short */
+const BOOKS: Record<BookCategory, { title: string; tagline: string; intro: string; outro: string; cover: string; perPage: 1 | 4 }> = {
   paintings: {
     title: 'PAINTINGS',
     tagline: 'some polished stuffs',
     intro: 'Some polished stuffs.',
     outro: 'That’s all the paint for now. Or is it?',
     cover: '#2a1512',
+    perPage: 1,
   },
   sketches: {
     title: 'SKETCHES',
@@ -24,6 +26,7 @@ const BOOKS: Record<BookCategory, { title: string; tagline: string; intro: strin
     intro: 'A few rough ideas that made it out of my head.',
     outro: 'Thanks for flipping through.',
     cover: '#19191c',
+    perPage: 4,
   },
   studies: {
     title: 'STUDIES',
@@ -31,6 +34,7 @@ const BOOKS: Record<BookCategory, { title: string; tagline: string; intro: strin
     intro: 'Random studies.',
     outro: 'Still figuring things out. That’s the fun part.',
     cover: '#13221f',
+    perPage: 4,
   },
 }
 type BookInfo = (typeof BOOKS)[BookCategory]
@@ -62,7 +66,19 @@ const LOAD_RADIUS = 2
 const KEEP_RADIUS = 5
 
 type SketchItem = { kind: 'sketch'; image: IllustrationImage; number: number }
-type PageItem = { kind: 'intro'; count: number; book: BookInfo } | SketchItem | { kind: 'blank' }
+type GridItem = { kind: 'grid'; items: SketchItem[] }
+type PageItem = { kind: 'intro'; count: number; book: BookInfo } | SketchItem | GridItem | { kind: 'blank' }
+
+/** Every piece on a page item, in reading order */
+function piecesOf(item: PageItem): SketchItem[] {
+  if (item.kind === 'sketch') return [item]
+  if (item.kind === 'grid') return item.items
+  return []
+}
+
+function piecesOfOpening(o: Opening): SketchItem[] {
+  return o.full ? [o.full] : [...piecesOf(o.left), ...piecesOf(o.right)]
+}
 
 /** One opening: a piece (or the intro) on each page, or one wide piece across both */
 type Opening = { left: PageItem; right: PageItem; full?: SketchItem }
@@ -79,6 +95,19 @@ type PageSpec = { kind: 'cover' } | { kind: 'back' } | { kind: 'half'; opening: 
 
 function buildOpenings(images: IllustrationImage[], book: BookInfo): Opening[] {
   const blank: PageItem = { kind: 'blank' }
+  if (book.perPage > 1) {
+    // Several pieces to a page: no full-spread pieces, everything goes into the page grids in order
+    const pages: PageItem[] = [{ kind: 'intro', count: images.length, book }]
+    for (let i = 0; i < images.length; i += book.perPage) {
+      pages.push({
+        kind: 'grid',
+        items: images.slice(i, i + book.perPage).map((image, k) => ({ kind: 'sketch', image, number: i + k + 1 })),
+      })
+    }
+    const grid: Opening[] = []
+    for (let i = 0; i < pages.length; i += 2) grid.push({ left: pages[i], right: pages[i + 1] ?? blank })
+    return grid
+  }
   const openings: Opening[] = []
   let left: PageItem | null = { kind: 'intro', count: images.length, book }
   // A wide piece that arrives while a page is waiting for its partner is held back one opening,
@@ -201,7 +230,7 @@ function drawCover(kind: 'cover' | 'back', book: BookInfo): HTMLCanvasElement {
 }
 
 /** Draw one page's content into the half of an opening canvas that starts at x0 */
-function drawItem(ctx: CanvasRenderingContext2D, item: PageItem, x0: number, img?: HTMLImageElement) {
+function drawItem(ctx: CanvasRenderingContext2D, item: PageItem, x0: number, imgs: OpeningImages) {
   const cx = x0 + TEX_W / 2
   if (item.kind === 'intro') {
     ctx.fillStyle = INK
@@ -218,8 +247,33 @@ function drawItem(ctx: CanvasRenderingContext2D, item: PageItem, x0: number, img
     ctx.fillRect(cx - 28, TEX_H * 0.42 + 62 + lines.length * 40 + 56, 56, 5)
     return
   }
+  if (item.kind === 'grid') {
+    // Two by two, each piece whole inside its cell
+    const margin = TEX_W * 0.07
+    const gap = TEX_W * 0.04
+    const cellW = (TEX_W - margin * 2 - gap) / 2
+    const cellH = (TEX_H - margin * 2 - gap) / 2
+    item.items.forEach((piece, k) => {
+      const img = imgs.get(piece)
+      if (!img) return
+      const cx = x0 + margin + (k % 2) * (cellW + gap)
+      const cy = margin + Math.floor(k / 2) * (cellH + gap)
+      drawContained(ctx, img, cx, cy, cellW, cellH)
+    })
+    return
+  }
   if (item.kind !== 'sketch') return
+  const img = imgs.get(item)
   if (img) drawFilled(ctx, img, x0, 0, TEX_W, TEX_H)
+}
+
+/** Draw the whole image, as large as fits, centred in the box */
+function drawContained(ctx: CanvasRenderingContext2D, img: HTMLImageElement, x: number, y: number, w: number, h: number) {
+  if (img.naturalWidth <= 0) return
+  const scale = Math.min(w / img.naturalWidth, h / img.naturalHeight)
+  const iw = img.naturalWidth * scale
+  const ih = img.naturalHeight * scale
+  ctx.drawImage(img, x + (w - iw) / 2, y + (h - ih) / 2, iw, ih)
 }
 
 // Most pieces are square or 4:5 on a slightly taller page, so filling it trims only a sliver.
@@ -244,9 +298,9 @@ function drawFilled(ctx: CanvasRenderingContext2D, img: HTMLImageElement, x: num
 }
 
 /** One opening, two pages wide: a piece on each page, uncropped */
-type OpeningImages = { left?: HTMLImageElement; right?: HTMLImageElement; full?: HTMLImageElement }
+type OpeningImages = Map<SketchItem, HTMLImageElement>
 
-function drawOpening(opening: Opening, imgs: OpeningImages = {}): HTMLCanvasElement {
+function drawOpening(opening: Opening, imgs: OpeningImages = new Map()): HTMLCanvasElement {
   const w = TEX_W * 2
   const canvas = makeCanvas(w, TEX_H)
   const ctx = canvas.getContext('2d')
@@ -254,10 +308,11 @@ function drawOpening(opening: Opening, imgs: OpeningImages = {}): HTMLCanvasElem
   paintPaper(ctx, w, TEX_H, PAPER, 0.012)
   if (opening.full) {
     // One wide piece across both pages
-    if (imgs.full) drawFilled(ctx, imgs.full, 0, 0, w, TEX_H)
+    const img = imgs.get(opening.full)
+    if (img) drawFilled(ctx, img, 0, 0, w, TEX_H)
   } else {
-    drawItem(ctx, opening.left, 0, imgs.left)
-    drawItem(ctx, opening.right, TEX_W, imgs.right)
+    drawItem(ctx, opening.left, 0, imgs)
+    drawItem(ctx, opening.right, TEX_W, imgs)
   }
 
   // A faint fold line, as on a board book
@@ -662,26 +717,23 @@ export default function Sketchbook({ category, onClose }: { category: BookCatego
     for (let j = Math.max(0, current - LOAD_RADIUS); j <= Math.min(openings.length - 1, current + LOAD_RADIUS); j++) {
       const opening = openings[j]
       if (textures.current.has(2 * j + 2) || loading.current.has(j)) continue
-      const slots: Array<[keyof OpeningImages, SketchItem]> = opening.full
-        ? [['full', opening.full]]
-        : (['left', 'right'] as const).flatMap((side) => {
-            const item = opening[side]
-            return item.kind === 'sketch' ? [[side, item] as [keyof OpeningImages, SketchItem]] : []
-          })
-      if (slots.length === 0) {
+      const pieces = piecesOfOpening(opening)
+      if (pieces.length === 0) {
         setOpening(j, drawOpening(opening))
         continue
       }
       loading.current.add(j)
-      // The pieces of an opening load together; a failed one leaves its page with just the number
-      const loaded: OpeningImages = {}
-      let pending = slots.length
-      slots.forEach(([slot, item]) => {
+      // The pieces of an opening load together; a failed one leaves its spot blank
+      const loaded: OpeningImages = new Map()
+      // Smaller files when four share a page
+      const maxWidth = opening.full ? 1600 : pieces.length > 2 ? 640 : 960
+      let pending = pieces.length
+      pieces.forEach((piece) => {
         const img = new Image()
         img.decoding = 'async'
-        img.src = getResponsiveImage(item.image.src, { maxWidth: slot === 'full' ? 1600 : 960, includeOriginal: false }).src
+        img.src = getResponsiveImage(piece.image.src, { maxWidth, includeOriginal: false }).src
         const done = (ok: boolean) => {
-          if (ok) loaded[slot] = img
+          if (ok) loaded.set(piece, img)
           pending -= 1
           if (pending > 0) return
           loading.current.delete(j)
@@ -776,11 +828,9 @@ export default function Sketchbook({ category, onClose }: { category: BookCatego
   const currentOpening = opened && target > 0 && target < leafCount ? openings[target - 1] : null
   const visiblePages = (() => {
     if (!currentOpening) return null
-    const nums = currentOpening.full
-      ? [currentOpening.full.number]
-      : [currentOpening.left, currentOpening.right].flatMap((item) => (item.kind === 'sketch' ? [item.number] : []))
+    const nums = piecesOfOpening(currentOpening).map((piece) => piece.number)
     if (nums.length === 0) return null
-    return nums.length === 1 ? `${nums[0]}` : `${nums[0]}–${nums[1]}`
+    return nums.length === 1 ? `${nums[0]}` : `${nums[0]}–${nums[nums.length - 1]}`
   })()
 
   const sketchCount = images.length
