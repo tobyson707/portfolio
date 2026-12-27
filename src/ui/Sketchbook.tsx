@@ -107,7 +107,14 @@ function buildOpenings(images: IllustrationImage[], book: BookInfo): Opening[] {
   })
   if (left) openings.push({ left, right: blank })
   flushHeld()
-  return openings
+  // Number the pieces in the order they appear in the book, since a held-back wide piece changes it
+  let n = 0
+  return openings.map((o) => {
+    const num = (item: PageItem): PageItem => (item.kind === 'sketch' ? { ...item, number: ++n } : item)
+    if (o.full) return { ...o, full: { ...o.full, number: ++n } }
+    const left = num(o.left)
+    return { left, right: num(o.right) }
+  })
 }
 
 function buildPages(openings: Opening[]): PageSpec[] {
