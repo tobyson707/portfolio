@@ -15,6 +15,7 @@ import Contact from './Contact'
 import BrandingGallery from './BrandingGallery'
 import ProductDesignView from './ProductDesignView'
 import SturvsCanvas from './SturvsCanvas'
+import Sketchbook, { type BookCategory } from './Sketchbook'
 import { CategoryList, CategoryRow, FloatingCategoryCard } from './CategoryList'
 import {
   type CategoryPersonality,
@@ -771,6 +772,18 @@ export default function Works({
       active.id === 'maker-sturvs' ||
       active.name?.toLowerCase().includes('sturvs'))
 
+  // Full experience: Paintings, Sketches and Studies each open as a 3D sketchbook.
+  // Quick mode keeps the instant grid gallery.
+  const bookCategory: BookCategory | null = (() => {
+    if (quick || !active) return null
+    const key = `${active.slug || ''}|${(active.name || '').toLowerCase()}|${(active as any).workGroupId || ''}`
+    if (/(^|\|)(paintings|wg-paint)(\||$)/.test(key)) return 'paintings'
+    if (/(^|\|)(sketches|wg-sketch)(\||$)/.test(key)) return 'sketches'
+    if (/(^|\|)(studies|wg-studies)(\||$)/.test(key)) return 'studies'
+    return null
+  })()
+  const isSketchbook = bookCategory !== null
+
   return (
     <section className="works" id="works" lang={lang} ref={innerRef}>
       {/* One shared cursor-following personality card rendered via body portal */}
@@ -870,7 +883,8 @@ export default function Works({
           <ProductDesignView key="product-design-view" onClose={closeDetail} />
         )}
         {active && isSturvs && <SturvsCanvas key="sturvs-canvas" onClose={closeDetail} />}
-        {active && !isBranding && !isProductDesign && !isSturvs && (
+        {active && bookCategory && <Sketchbook key={`book-${bookCategory}`} category={bookCategory} onClose={closeDetail} />}
+        {active && !isBranding && !isProductDesign && !isSturvs && !isSketchbook && (
           <WorkDetail
             key={active.slug || active.name}
             item={active}

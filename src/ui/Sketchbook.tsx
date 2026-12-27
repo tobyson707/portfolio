@@ -1,0 +1,693 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { motion } from 'framer-motion'
+import { Canvas, useFrame, useThree } from '@react-three/fiber'
+import * as THREE from 'three'
+import { illustrationGallery, type IllustrationImage } from '../data/worksManifest'
+import { getResponsiveImage } from '../utils/responsiveImage'
+import { useModalLock } from '../hooks/useModalLock'
+
+export type BookCategory = 'paintings' | 'sketches' | 'studies'
+
+/** Per-book wording and cover colour */
+const BOOKS: Record<BookCategory, { title: string; tagline: string; intro: string; outro: string; cover: string }> = {
+  paintings: {
+    title: 'PAINTINGS',
+    tagline: 'some polished stuffs',
+    intro: 'Some polished stuffs.',
+    outro: 'That’s all the paint for now. Or is it?',
+    cover: '#2a1512',
+  },
+  sketches: {
+    title: 'SKETCHES',
+    tagline: 'the quick ones',
+    intro: 'A few rough ideas that made it out of my head.',
+    outro: 'Thanks for flipping through.',
+    cover: '#19191c',
+  },
+  studies: {
+    title: 'STUDIES',
+    tagline: 'random studies',
+    intro: 'Random studies.',
+    outro: 'Still figuring things out. That’s the fun part.',
+    cover: '#13221f',
+  },
+}
+type BookInfo = (typeof BOOKS)[BookCategory]
+
+/**
+ * Paintings, Sketches and Studies as 3D sketchbooks: a closed book floats on a dark desk, opens when clicked,
+ * and its pages are turned by dragging, the arrow buttons or the arrow keys.
+ *
+ * Every opening shows one sketch laid across both pages, like a picture book. Leaf i carries
+ * page 2i on its front (right-hand side while unturned) and page 2i + 1 on its back (left-hand
+ * side once turned), so opening j (0-based) is the back of leaf j plus the front of leaf j + 1.
+ * Only the openings near the current one are drawn into textures, so memory stays bounded on phones.
+ */
+
+const PAGE_W = 1
+const PAGE_H = 1.36
+const LEAF_GAP = 0.0032
+const SEGMENTS = 28
+const TEX_W = 768
+const TEX_H = Math.round(TEX_W * (PAGE_H / PAGE_W))
+const PAPER = '#efe9dd'
+const INK = '#1d1b19'
+const ACCENT = '#F15723'
+// Openings within this distance of the current one get real textures; beyond KEEP they are freed
+const LOAD_RADIUS = 2
+const KEEP_RADIUS = 5
+
+type Opening = { kind: 'intro'; count: number; book: BookInfo } | { kind: 'sketch'; image: IllustrationImage; number: number }
+
+type PageSpec = { kind: 'cover' } | { kind: 'back' } | { kind: 'half'; opening: number; side: 'left' | 'right' }
+
+function buildOpenings(sketches: IllustrationImage[], book: BookInfo): Opening[] {
+  return [{ kind: 'intro', count: sketches.length, book }, ...sketches.map((image, i) => ({ kind: 'sketch' as const, image, number: i + 1 }))]
+}
+
+function buildPages(openings: Opening[]): PageSpec[] {
+  const pages: PageSpec[] = [{ kind: 'cover' }]
+  openings.forEach((_, j) => {
+    pages.push({ kind: 'half', opening: j, side: 'left' })
+    pages.push({ kind: 'half', opening: j, side: 'right' })
+  })
+  pages.push({ kind: 'back' })
+  return pages
+}
+
+/* ---------------------------------------------------------------- textures */
+
+function makeCanvas(w: number, h: number) {
+  const canvas = document.createElement('canvas')
+  canvas.width = w
+  canvas.height = h
+  return canvas
+}
+
+function paintPaper(ctx: CanvasRenderingContext2D, w: number, h: number, color: string, grain: number) {
+  ctx.fillStyle = color
+  ctx.fillRect(0, 0, w, h)
+  // Light speckle so the paper doesn't read as flat plastic
+  for (let i = 0; i < (w * h) / 230; i++) {
+    ctx.fillStyle = Math.random() > 0.5 ? `rgba(255,255,255,${grain})` : `rgba(0,0,0,${grain})`
+    ctx.fillRect(Math.random() * w, Math.random() * h, 1.5, 1.5)
+  }
+}
+
+function wrapLines(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
+  const lines: string[] = []
+  let line = ''
+  for (const word of text.split(' ')) {
+    const tryLine = line ? `${line} ${word}` : word
+    if (line && ctx.measureText(tryLine).width > maxWidth) {
+      lines.push(line)
+      line = word
+    } else line = tryLine
+  }
+  if (line) lines.push(line)
+  return lines
+}
+
+/** Front or back cover, one page wide. The back cover sits on a back face, so it is pre-mirrored. */
+function drawCover(kind: 'cover' | 'back', book: BookInfo): HTMLCanvasElement {
+  const canvas = makeCanvas(TEX_W, TEX_H)
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return canvas
+  if (kind === 'back') {
+    ctx.translate(TEX_W, 0)
+    ctx.scale(-1, 1)
+  }
+  paintPaper(ctx, TEX_W, TEX_H, book.cover, 0.035)
+  ctx.textAlign = 'center'
+  if (kind === 'cover') {
+    ctx.fillStyle = '#f4f1ec'
+    ctx.font = '800 108px Poppins, system-ui, sans-serif'
+    // Long titles shrink to fit inside the cover margins
+    const fit = Math.min(1, (TEX_W * 0.82) / ctx.measureText(book.title).width)
+    ctx.font = `800 ${Math.floor(108 * fit)}px Poppins, system-ui, sans-serif`
+    ctx.fillText(book.title, TEX_W / 2, TEX_H * 0.44)
+    ctx.font = '500 34px Poppins, system-ui, sans-serif'
+    ctx.fillStyle = '#a19d97'
+    ctx.fillText(book.tagline, TEX_W / 2, TEX_H * 0.44 + 62)
+    ctx.fillStyle = ACCENT
+    ctx.fillRect(TEX_W / 2 - 28, TEX_H * 0.44 + 104, 56, 5)
+    ctx.fillStyle = '#f4f1ec'
+    ctx.font = '700 30px Poppins, system-ui, sans-serif'
+    ctx.fillText('TOBI XP', TEX_W / 2, TEX_H * 0.9)
+  } else {
+    ctx.fillStyle = '#f4f1ec'
+    ctx.font = '700 44px Poppins, system-ui, sans-serif'
+    ctx.fillText('The end.', TEX_W / 2, TEX_H * 0.47)
+    ctx.font = '400 28px Poppins, system-ui, sans-serif'
+    ctx.fillStyle = '#a19d97'
+    wrapLines(ctx, book.outro, TEX_W * 0.78).forEach((line, i) => ctx.fillText(line, TEX_W / 2, TEX_H * 0.47 + 52 + i * 40))
+    ctx.fillStyle = ACCENT
+    ctx.font = '700 30px Poppins, system-ui, sans-serif'
+    ctx.fillText('TOBI XP', TEX_W / 2, TEX_H * 0.9)
+  }
+  return canvas
+}
+
+/** One opening, two pages wide: the sketch is centred across both pages, uncropped. */
+function drawOpening(opening: Opening, img?: HTMLImageElement): HTMLCanvasElement {
+  const w = TEX_W * 2
+  const canvas = makeCanvas(w, TEX_H)
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return canvas
+  paintPaper(ctx, w, TEX_H, PAPER, 0.045)
+
+  if (opening.kind === 'intro') {
+    ctx.fillStyle = INK
+    ctx.textAlign = 'center'
+    ctx.font = '800 92px Poppins, system-ui, sans-serif'
+    const title = opening.book.title.charAt(0) + opening.book.title.slice(1).toLowerCase()
+    ctx.fillText(title, w / 2, TEX_H * 0.44)
+    ctx.font = '400 32px Poppins, system-ui, sans-serif'
+    ctx.fillStyle = '#4a4642'
+    ctx.fillText(opening.book.intro, w / 2, TEX_H * 0.44 + 70)
+    ctx.fillText(`${opening.count} of them. Flip through.`, w / 2, TEX_H * 0.44 + 118)
+    ctx.fillStyle = ACCENT
+    ctx.fillRect(w / 2 - 28, TEX_H * 0.44 + 160, 56, 5)
+  } else {
+    const margin = TEX_W * 0.07
+    const boxW = w - margin * 2
+    const boxH = TEX_H - margin * 2 - 40
+    if (img && img.naturalWidth > 0) {
+      const scale = Math.min(boxW / img.naturalWidth, boxH / img.naturalHeight)
+      const iw = img.naturalWidth * scale
+      const ih = img.naturalHeight * scale
+      ctx.drawImage(img, margin + (boxW - iw) / 2, margin + (boxH - ih) / 2, iw, ih)
+    }
+    ctx.fillStyle = '#7a756f'
+    ctx.font = '500 22px Poppins, system-ui, sans-serif'
+    ctx.textAlign = 'right'
+    ctx.fillText(String(opening.number).padStart(2, '0'), w - margin, TEX_H - margin * 0.6)
+  }
+
+  // Soft shadow in the gutter so the fold reads
+  const gutter = ctx.createLinearGradient(w / 2 - 60, 0, w / 2 + 60, 0)
+  gutter.addColorStop(0, 'rgba(0,0,0,0)')
+  gutter.addColorStop(0.5, 'rgba(0,0,0,0.16)')
+  gutter.addColorStop(1, 'rgba(0,0,0,0)')
+  ctx.fillStyle = gutter
+  ctx.fillRect(w / 2 - 60, 0, 120, TEX_H)
+  return canvas
+}
+
+/** Cut one page out of an opening. The left page is a back face, so it is pre-mirrored. */
+function pageFromOpening(opening: HTMLCanvasElement, side: 'left' | 'right'): HTMLCanvasElement {
+  const canvas = makeCanvas(TEX_W, TEX_H)
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return canvas
+  if (side === 'left') {
+    ctx.translate(TEX_W, 0)
+    ctx.scale(-1, 1)
+  }
+  ctx.drawImage(opening, side === 'left' ? 0 : TEX_W, 0, TEX_W, TEX_H, 0, 0, TEX_W, TEX_H)
+  return canvas
+}
+
+/**
+ * Pages glow with their own texture (true paper and ink colours whatever the lighting) and keep a
+ * little light on top, so a curling page still shades as it bends.
+ */
+function makePageMaterial(side: THREE.Side) {
+  return new THREE.MeshStandardMaterial({
+    color: '#ffffff',
+    emissive: '#ffffff',
+    emissiveIntensity: 0.82,
+    roughness: 0.95,
+    side,
+  })
+}
+
+function toTexture(canvas: HTMLCanvasElement, anisotropy: number) {
+  const tex = new THREE.CanvasTexture(canvas)
+  tex.colorSpace = THREE.SRGBColorSpace
+  tex.anisotropy = anisotropy
+  return tex
+}
+
+/* ------------------------------------------------------------------- book */
+
+interface BookState {
+  /** Number of turned leaves the book is heading to */
+  target: number
+  /** Leaf being dragged and its turn amount (0 = right, 1 = left) */
+  drag: { leaf: number; t: number } | null
+  opened: boolean
+  reducedMotion: boolean
+}
+
+function Leaf({
+  index,
+  leafCount,
+  state,
+  materials,
+}: {
+  index: number
+  leafCount: number
+  state: React.MutableRefObject<BookState>
+  materials: { front: THREE.MeshStandardMaterial; back: THREE.MeshStandardMaterial }
+}) {
+  const group = useRef<THREE.Group>(null)
+  const geometry = useMemo(() => {
+    const g = new THREE.PlaneGeometry(PAGE_W, PAGE_H, SEGMENTS, 1)
+    g.translate(PAGE_W / 2, 0, 0)
+    return g
+  }, [])
+  const baseX = useMemo(() => Float32Array.from(geometry.attributes.position.array as Float32Array), [geometry])
+  const turn = useRef(0)
+  const dir = useRef(1)
+  const bent = useRef(false)
+
+  useEffect(() => () => geometry.dispose(), [geometry])
+
+  useFrame((_, delta) => {
+    const g = group.current
+    if (!g) return
+    const s = state.current
+    const goal = s.drag && s.drag.leaf === index ? s.drag.t : index < s.target ? 1 : 0
+    const prev = turn.current
+    if (s.reducedMotion && !s.drag) turn.current = goal
+    else turn.current += (goal - turn.current) * (1 - Math.exp(-delta * (s.drag ? 18 : 7)))
+    if (Math.abs(goal - turn.current) < 0.0005) turn.current = goal
+    const t = turn.current
+    if (t !== prev) dir.current = t > prev ? 1 : -1
+
+    g.rotation.y = -Math.PI * t
+    // Stack order: the top leaf of each pile sits highest; the turning leaf rises above both
+    const onLeft = t >= 0.5
+    const rank = onLeft ? s.target - 1 - index : index - s.target
+    g.position.z = -Math.max(0, rank) * LEAF_GAP + Math.sin(Math.PI * t) * 0.01
+    g.renderOrder = leafCount - Math.abs(rank)
+
+    // Curl: the free edge lags behind the spine while the leaf turns
+    const curl = Math.sin(Math.PI * t) * 0.85 * dir.current
+    if (Math.abs(curl) > 0.001 || bent.current) {
+      const pos = geometry.attributes.position.array as Float32Array
+      for (let v = 0; v < pos.length; v += 3) {
+        const x = baseX[v]
+        if (Math.abs(curl) < 0.001) {
+          pos[v] = x
+          pos[v + 2] = 0
+        } else {
+          const a = (curl * x) / PAGE_W
+          const r = PAGE_W / curl
+          pos[v] = r * Math.sin(a)
+          pos[v + 2] = -r * (1 - Math.cos(a))
+        }
+      }
+      geometry.attributes.position.needsUpdate = true
+      geometry.computeVertexNormals()
+      bent.current = Math.abs(curl) > 0.001
+    }
+  })
+
+  return (
+    <group ref={group}>
+      <mesh geometry={geometry} material={materials.front} />
+      <mesh geometry={geometry} material={materials.back} />
+    </group>
+  )
+}
+
+function Book({
+  pages,
+  state,
+  onOpen,
+  onTexturesNeeded,
+  materials,
+}: {
+  pages: PageSpec[]
+  state: React.MutableRefObject<BookState>
+  onOpen: () => void
+  onTexturesNeeded: (gl: THREE.WebGLRenderer) => void
+  materials: Array<{ front: THREE.MeshStandardMaterial; back: THREE.MeshStandardMaterial }>
+}) {
+  const leafCount = pages.length / 2
+  const book = useRef<THREE.Group>(null)
+  const inner = useRef<THREE.Group>(null)
+  const rightBlock = useRef<THREE.Mesh>(null)
+  const leftBlock = useRef<THREE.Mesh>(null)
+  const { camera, size, gl } = useThree()
+  const camDist = useRef(0)
+
+  useEffect(() => onTexturesNeeded(gl), [gl, onTexturesNeeded])
+
+  useFrame((frame, delta) => {
+    const s = state.current
+    const b = book.current
+    if (!b) return
+    const k = 1 - Math.exp(-delta * (s.reducedMotion ? 60 : 4))
+    const elapsed = frame.clock.elapsedTime
+
+    // Closed: tilted on the desk and drifting gently. Open: flat and facing the viewer.
+    const tiltX = s.opened ? 0 : -0.72 + Math.sin(elapsed * 0.6) * 0.03
+    const tiltY = s.opened ? 0 : 0.22 + Math.sin(elapsed * 0.4) * 0.04
+    const tiltZ = s.opened ? 0 : 0.16
+    b.rotation.x += (tiltX - b.rotation.x) * k
+    b.rotation.y += (tiltY - b.rotation.y) * k
+    b.rotation.z += (tiltZ - b.rotation.z) * k
+    const scale = s.opened ? 1 : 0.78
+    b.scale.setScalar(b.scale.x + (scale - b.scale.x) * k)
+
+    // Keep whatever is visible centred: the closed front cover, the open spread or the back cover
+    const turned = s.target
+    const shift = turned === 0 ? -PAGE_W / 2 : turned === leafCount ? PAGE_W / 2 : 0
+    // Shifted inside the tilted group, so the closed book tilts around its own centre
+    if (inner.current) inner.current.position.x += (shift - inner.current.position.x) * k
+
+    // Page blocks (the edges of the paper stack) under each pile
+    const right = leafCount - turned
+    const left = turned
+    if (rightBlock.current) {
+      const d = Math.max(right - 1, 0) * LEAF_GAP + 0.0001
+      rightBlock.current.scale.z = d
+      rightBlock.current.position.z = -d / 2 - LEAF_GAP * 0.5
+      rightBlock.current.visible = right > 1
+    }
+    if (leftBlock.current) {
+      const d = Math.max(left - 1, 0) * LEAF_GAP + 0.0001
+      leftBlock.current.scale.z = d
+      leftBlock.current.position.z = -d / 2 - LEAF_GAP * 0.5
+      leftBlock.current.visible = left > 1
+    }
+
+    // Fit the camera: the closed book (one page wide) or the open book (two pages wide)
+    const cam = camera as THREE.PerspectiveCamera
+    const aspect = size.width / size.height
+    const halfFov = THREE.MathUtils.degToRad(cam.fov / 2)
+    const showingSpread = s.opened && turned > 0 && turned < leafCount
+    const fitW = (showingSpread ? PAGE_W * 2 : PAGE_W) * 1.12
+    const fitH = PAGE_H * 1.3
+    const dist = Math.max(fitH / 2 / Math.tan(halfFov), fitW / 2 / (Math.tan(halfFov) * aspect))
+    camDist.current = camDist.current === 0 ? dist : camDist.current + (dist - camDist.current) * k
+    cam.position.set(0, 0.02, camDist.current)
+    cam.lookAt(0, 0.02, 0)
+  })
+
+  return (
+    <group
+      ref={book}
+      onClick={(e) => {
+        if (state.current.opened) return
+        e.stopPropagation()
+        onOpen()
+      }}
+    >
+      <group ref={inner}>
+      <mesh ref={rightBlock} position={[PAGE_W / 2, 0, 0]}>
+        <boxGeometry args={[PAGE_W * 0.992, PAGE_H * 0.988, 1]} />
+        <meshBasicMaterial color="#cfc8b9" />
+      </mesh>
+      <mesh ref={leftBlock} position={[-PAGE_W / 2, 0, 0]}>
+        <boxGeometry args={[PAGE_W * 0.992, PAGE_H * 0.988, 1]} />
+        <meshBasicMaterial color="#cfc8b9" />
+      </mesh>
+      {materials.map((m, i) => (
+        <Leaf key={i} index={i} leafCount={leafCount} state={state} materials={m} />
+      ))}
+      </group>
+    </group>
+  )
+}
+
+/* ------------------------------------------------------------------- view */
+
+export default function Sketchbook({ category, onClose }: { category: BookCategory; onClose: () => void }) {
+  useModalLock()
+  const book = BOOKS[category]
+  const images = illustrationGallery[category]
+  const openings = useMemo(() => buildOpenings(images, book), [images, book])
+  const pages = useMemo(() => buildPages(openings), [openings])
+  const leafCount = pages.length / 2
+  const reducedMotion =
+    typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+  const [opened, setOpened] = useState(false)
+  const [target, setTarget] = useState(0)
+  const state = useRef<BookState>({ target: 0, drag: null, opened: false, reducedMotion })
+  state.current.target = target
+  state.current.opened = opened
+
+  // One front and one back material per leaf; maps are swapped in as openings load
+  const materials = useMemo(
+    () =>
+      Array.from({ length: leafCount }, () => ({
+        front: makePageMaterial(THREE.FrontSide),
+        back: makePageMaterial(THREE.BackSide),
+      })),
+    [leafCount]
+  )
+
+  // Texture cache: page index -> texture. Plain paper stands in while a sketch loads.
+  const textures = useRef(new Map<number, THREE.Texture>())
+  const loading = useRef(new Set<number>())
+  const anisotropy = useRef(4)
+  const paper = useRef<THREE.Texture | null>(null)
+  const [glReady, setGlReady] = useState(false)
+
+  const onTexturesNeeded = useCallback((gl: THREE.WebGLRenderer) => {
+    anisotropy.current = Math.min(8, gl.capabilities.getMaxAnisotropy())
+    if (!paper.current) {
+      const blank = makeCanvas(TEX_W, TEX_H)
+      const ctx = blank.getContext('2d')
+      if (ctx) paintPaper(ctx, TEX_W, TEX_H, PAPER, 0.045)
+      paper.current = toTexture(blank, anisotropy.current)
+    }
+    setGlReady(true)
+  }, [])
+
+  const applyTexture = useCallback(
+    (pageIndex: number) => {
+      const leaf = materials[Math.floor(pageIndex / 2)]
+      if (!leaf) return
+      const mat = pageIndex % 2 === 0 ? leaf.front : leaf.back
+      const tex = textures.current.get(pageIndex) ?? paper.current
+      if (mat.map !== tex) {
+        mat.map = tex
+        mat.emissiveMap = tex
+        mat.needsUpdate = true
+      }
+    },
+    [materials]
+  )
+
+  // Covers are drawn once
+  useEffect(() => {
+    if (!glReady) return
+    const last = pages.length - 1
+    if (!textures.current.has(0)) textures.current.set(0, toTexture(drawCover('cover', book), anisotropy.current))
+    if (!textures.current.has(last)) textures.current.set(last, toTexture(drawCover('back', book), anisotropy.current))
+    for (let p = 0; p < pages.length; p++) applyTexture(p)
+  }, [glReady, pages.length, applyTexture, book])
+
+  // Load the openings around the current one, free the ones far away
+  useEffect(() => {
+    if (!glReady) return
+    const current = Math.max(0, target - 1)
+    const setOpening = (j: number, canvas: HTMLCanvasElement) => {
+      const left = 2 * j + 1
+      const right = 2 * j + 2
+      textures.current.get(left)?.dispose()
+      textures.current.get(right)?.dispose()
+      textures.current.set(left, toTexture(pageFromOpening(canvas, 'left'), anisotropy.current))
+      textures.current.set(right, toTexture(pageFromOpening(canvas, 'right'), anisotropy.current))
+      applyTexture(left)
+      applyTexture(right)
+    }
+
+    openings.forEach((_, j) => {
+      if (Math.abs(j - current) <= KEEP_RADIUS) return
+      for (const p of [2 * j + 1, 2 * j + 2]) {
+        const tex = textures.current.get(p)
+        if (!tex) continue
+        tex.dispose()
+        textures.current.delete(p)
+        applyTexture(p)
+      }
+    })
+
+    for (let j = Math.max(0, current - LOAD_RADIUS); j <= Math.min(openings.length - 1, current + LOAD_RADIUS); j++) {
+      const opening = openings[j]
+      if (textures.current.has(2 * j + 2) || loading.current.has(j)) continue
+      if (opening.kind !== 'sketch') {
+        setOpening(j, drawOpening(opening))
+        continue
+      }
+      loading.current.add(j)
+      const img = new Image()
+      img.decoding = 'async'
+      img.src = getResponsiveImage(opening.image.src, { maxWidth: 1600, includeOriginal: false }).src
+      // Drawn even when the image fails, so the opening keeps its number instead of staying blank
+      const finish = (ok: boolean) => {
+        loading.current.delete(j)
+        // Loads finish after a page turn too: keep them, unless the book has closed
+        if (!mounted.current) return
+        setOpening(j, drawOpening(opening, ok ? img : undefined))
+      }
+      img.onload = () => finish(true)
+      img.onerror = () => finish(false)
+    }
+  }, [target, glReady, openings, applyTexture])
+
+  // Free every GPU resource when the sketchbook closes
+  const mounted = useRef(true)
+  useEffect(() => {
+    const texMap = textures.current
+    mounted.current = true
+    return () => {
+      mounted.current = false
+      texMap.forEach((t) => t.dispose())
+      texMap.clear()
+      paper.current?.dispose()
+      materials.forEach((m) => {
+        m.front.dispose()
+        m.back.dispose()
+      })
+    }
+  }, [materials])
+
+  const open = useCallback(() => {
+    setOpened(true)
+    setTarget(1)
+  }, [])
+
+  const next = useCallback(() => {
+    if (!state.current.opened) return open()
+    const t = state.current.target
+    if (t < leafCount) setTarget(t + 1)
+  }, [leafCount, open])
+
+  const prev = useCallback(() => {
+    const t = state.current.target
+    if (t <= 0) return
+    setTarget(t - 1)
+    if (t - 1 === 0) setOpened(false)
+  }, [])
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowRight') next()
+      else if (e.key === 'ArrowLeft') prev()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [next, prev])
+
+  // Drag to turn: the leaf follows the pointer and settles on whichever side it is closer to
+  const dragStart = useRef<{ x: number; id: number } | null>(null)
+  const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!state.current.opened) return
+    dragStart.current = { x: e.clientX, id: e.pointerId }
+  }
+  const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const start = dragStart.current
+    if (!start || start.id !== e.pointerId) return
+    const dx = e.clientX - start.x
+    if (!state.current.drag && Math.abs(dx) < 8) return
+    if (!state.current.drag) e.currentTarget.setPointerCapture(e.pointerId)
+    const t = state.current.target
+    const span = Math.min(window.innerWidth, 900) * 0.75
+    if (dx < 0 && t < leafCount) {
+      state.current.drag = { leaf: t, t: Math.min(1, -dx / span) }
+    } else if (dx > 0 && t > 1) {
+      state.current.drag = { leaf: t - 1, t: Math.max(0, 1 - dx / span) }
+    } else {
+      state.current.drag = null
+    }
+  }
+  const endDrag = () => {
+    const drag = state.current.drag
+    dragStart.current = null
+    state.current.drag = null
+    if (!drag) return
+    const t = state.current.target
+    if (drag.leaf === t && drag.t > 0.3) setTarget(t + 1)
+    else if (drag.leaf === t - 1 && drag.t < 0.7) setTarget(t - 1)
+  }
+
+  // Which sketch is showing (opening j is visible when j + 1 leaves are turned)
+  const currentOpening = opened && target > 0 && target < leafCount ? openings[target - 1] : null
+  const visiblePages = currentOpening?.kind === 'sketch' ? `${currentOpening.number}` : null
+
+  const sketchCount = images.length
+  const atEnd = target === leafCount
+
+  // Rendered on <body> so it covers the fixed hero frame, logo and sound button
+  return createPortal(
+    <motion.div
+      className="sketchbook-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-label={`${book.title} sketchbook`}
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
+    >
+      <header className="sturvs-header-bar sketchbook-header">
+        <div className="sturvs-brand-cluster">
+          <h2 className="sturvs-brand-name">{book.title}</h2>
+          <span className="sturvs-brand-dot" aria-hidden="true">·</span>
+          <span className="sturvs-brand-meta">{book.tagline.toUpperCase()}</span>
+        </div>
+        <button type="button" className="sturvs-return-btn" onClick={onClose} aria-label="Back to Works" title="Back to Works (Esc)">
+          <span className="sturvs-return-icon" aria-hidden="true">✕</span>
+          <span className="sturvs-return-label">WORKS</span>
+        </button>
+      </header>
+
+      <div
+        className={`sketchbook-stage${opened ? ' is-open' : ''}`}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={endDrag}
+        onPointerCancel={endDrag}
+      >
+        <Canvas
+          flat
+          dpr={[1, 2]}
+          camera={{ fov: 20, near: 0.1, far: 80, position: [0, 0, 6] }}
+          gl={{ antialias: true, alpha: true, powerPreference: 'high-performance' }}
+        >
+          <ambientLight intensity={0.12} />
+          <directionalLight position={[-2.5, 3, 4]} intensity={0.35} />
+          <Book pages={pages} state={state} onOpen={open} onTexturesNeeded={onTexturesNeeded} materials={materials} />
+        </Canvas>
+      </div>
+
+      {!opened ? (
+        <button type="button" className="sketchbook-open-btn" onClick={open}>
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+            <path d="M3 5.5C5.5 4.5 8.5 4.5 12 6.5c3.5-2 6.5-2 9-1v13c-2.5-1-5.5-1-9 1-3.5-2-6.5-2-9-1z" />
+            <path d="M12 6.5v13" />
+          </svg>
+          Open sketchbook
+        </button>
+      ) : (
+        <>
+          <button type="button" className="sketchbook-nav is-prev" onClick={prev} aria-label="Previous page">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
+          </button>
+          <button
+            type="button"
+            className="sketchbook-nav is-next"
+            onClick={next}
+            aria-label="Next page"
+            disabled={atEnd}
+          >
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
+          </button>
+          <div className="sketchbook-footer" aria-live="polite">
+            {visiblePages ? `${visiblePages} / ${sketchCount}` : target === leafCount ? 'The end' : `${sketchCount} ${book.title.toLowerCase()}`}
+            <span className="sketchbook-hint">Drag the pages or use ← →</span>
+          </div>
+        </>
+      )}
+    </motion.div>,
+    document.body
+  )
+}
