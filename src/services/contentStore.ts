@@ -149,6 +149,8 @@ export interface SiteContentData {
     entries: Array<{
       id: string
       period: string
+      /** Show the period under the role (most entries leave it out) */
+      showPeriod?: boolean
       place: string
       role?: string
       points?: string[]

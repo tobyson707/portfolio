@@ -438,6 +438,8 @@ interface BookState {
   drag: { leaf: number; t: number } | null
   opened: boolean
   reducedMotion: boolean
+  /** The reader's own turn of the closed book (radians), its spin speed, and whether the last press was a drag */
+  spin: { x: number; y: number; vx: number; vy: number; dragging: boolean; moved: boolean }
 }
 
 function Leaf({
@@ -548,12 +550,29 @@ function Book({
     const k = 1 - Math.exp(-delta * (s.reducedMotion ? 60 : 4))
     const elapsed = frame.clock.elapsedTime
 
-    // Closed: tilted on the desk and drifting gently. Open: flat and facing the viewer.
-    const tiltX = s.opened ? 0 : -0.98 + Math.sin(elapsed * 0.6) * 0.025
-    const tiltY = s.opened ? 0 : 0.1 + Math.sin(elapsed * 0.4) * 0.03
+    // Closed: tilted on the desk and drifting gently, plus however the reader has turned it.
+    // Open: flat and facing the viewer.
+    const spin = s.spin
+    if (s.opened) {
+      spin.x = 0
+      spin.y = 0
+      spin.vx = 0
+      spin.vy = 0
+    } else if (!spin.dragging) {
+      // Let a flick keep turning a little, then settle
+      spin.y += spin.vy * delta
+      spin.x = THREE.MathUtils.clamp(spin.x + spin.vx * delta, -1.3, 1.6)
+      const friction = Math.exp(-delta * 3.5)
+      spin.vx *= friction
+      spin.vy *= friction
+    }
+    const tiltX = s.opened ? 0 : -0.98 + spin.x + Math.sin(elapsed * 0.6) * 0.025
+    const tiltY = s.opened ? 0 : 0.1 + spin.y + Math.sin(elapsed * 0.4) * 0.03
     const tiltZ = s.opened ? 0 : 0.42
-    b.rotation.x += (tiltX - b.rotation.x) * k
-    b.rotation.y += (tiltY - b.rotation.y) * k
+    // Follow the pointer closely while the book is held
+    const ks = spin.dragging ? 1 - Math.exp(-delta * 18) : k
+    b.rotation.x += (tiltX - b.rotation.x) * ks
+    b.rotation.y += (tiltY - b.rotation.y) * ks
     b.rotation.z += (tiltZ - b.rotation.z) * k
     const scale = s.opened ? 1 : 0.86
     b.scale.setScalar(b.scale.x + (scale - b.scale.x) * k)
@@ -568,16 +587,18 @@ function Book({
     const right = leafCount - turned
     const left = turned
     if (rightBlock.current) {
-      const d = Math.max(right - 1, 0) * LEAF_GAP + 0.0001
+      // Ends just inside the outermost leaves, so the back cover (or front) is never covered by it
+      const d = Math.max(right - 2, 0) * LEAF_GAP + 0.0001
       rightBlock.current.scale.z = d
       rightBlock.current.position.z = -d - LEAF_GAP * 0.5
-      rightBlock.current.visible = right > 1
+      rightBlock.current.visible = right > 2
     }
     if (leftBlock.current) {
-      const d = Math.max(left - 1, 0) * LEAF_GAP + 0.0001
+      // Ends just inside the outermost leaves, so the back cover (or front) is never covered by it
+      const d = Math.max(left - 2, 0) * LEAF_GAP + 0.0001
       leftBlock.current.scale.z = d
       leftBlock.current.position.z = -d - LEAF_GAP * 0.5
-      leftBlock.current.visible = left > 1
+      leftBlock.current.visible = left > 2
     }
 
     // Fit the camera: the closed book (one page wide) or the open book (two pages wide)
@@ -587,7 +608,7 @@ function Book({
     const showingSpread = s.opened && turned > 0 && turned < leafCount
     // Room for the side arrows on wide screens; phones keep the pages as large as possible
     const fitW = (showingSpread ? PAGE_W * 2 : PAGE_W) * (aspect < 0.9 ? 1.08 : 1.24)
-    const fitH = PAGE_H * 1.3
+    const fitH = PAGE_H * 1.42
     const dist = Math.max(fitH / 2 / Math.tan(halfFov), fitW / 2 / (Math.tan(halfFov) * aspect))
     camDist.current = camDist.current === 0 ? dist : camDist.current + (dist - camDist.current) * k
     cam.position.set(0, 0.02, camDist.current)
@@ -598,7 +619,8 @@ function Book({
     <group
       ref={book}
       onClick={(e) => {
-        if (state.current.opened) return
+        // A drag that turned the closed book is not a click
+        if (state.current.opened || state.current.spin.moved) return
         e.stopPropagation()
         onOpen()
       }}
@@ -656,7 +678,13 @@ export default function Sketchbook({ category, onClose }: { category: BookCatego
 
   const [opened, setOpened] = useState(false)
   const [target, setTarget] = useState(0)
-  const state = useRef<BookState>({ target: 0, drag: null, opened: false, reducedMotion })
+  const state = useRef<BookState>({
+    target: 0,
+    drag: null,
+    opened: false,
+    reducedMotion,
+    spin: { x: 0, y: 0, vx: 0, vy: 0, dragging: false, moved: false },
+  })
   state.current.target = target
   state.current.opened = opened
 
@@ -819,11 +847,36 @@ export default function Sketchbook({ category, onClose }: { category: BookCatego
 
   // Drag to turn: the leaf follows the pointer and settles on whichever side it is closer to
   const dragStart = useRef<{ x: number; id: number } | null>(null)
+  // Closed: drag to turn the book over and look at it from any side
+  const spinPointer = useRef<{ x: number; y: number; t: number; id: number } | null>(null)
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!state.current.opened) return
+    if (!state.current.opened) {
+      spinPointer.current = { x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId }
+      state.current.spin.moved = false
+      return
+    }
     dragStart.current = { x: e.clientX, id: e.pointerId }
   }
   const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const sp = spinPointer.current
+    if (sp && sp.id === e.pointerId && !state.current.opened) {
+      const spin = state.current.spin
+      const dx = e.clientX - sp.x
+      const dy = e.clientY - sp.y
+      if (!spin.moved && Math.hypot(dx, dy) < 6) return
+      if (!spin.moved) e.currentTarget.setPointerCapture(e.pointerId)
+      spin.moved = true
+      spin.dragging = true
+      const now = performance.now()
+      const dt = Math.max(1, now - sp.t) / 1000
+      const perPx = 0.009
+      spin.y += dx * perPx
+      spin.x = THREE.MathUtils.clamp(spin.x + dy * perPx, -1.3, 1.6)
+      spin.vy = (dx * perPx) / dt
+      spin.vx = (dy * perPx) / dt
+      spinPointer.current = { x: e.clientX, y: e.clientY, t: now, id: e.pointerId }
+      return
+    }
     const start = dragStart.current
     if (!start || start.id !== e.pointerId) return
     const dx = e.clientX - start.x
@@ -840,6 +893,17 @@ export default function Sketchbook({ category, onClose }: { category: BookCatego
     }
   }
   const endDrag = () => {
+    if (spinPointer.current) {
+      const spin = state.current.spin
+      // A pause before letting go means no flick
+      const sinceMove = performance.now() - spinPointer.current.t
+      spinPointer.current = null
+      if (spin.dragging && sinceMove > 80) {
+        spin.vx = 0
+        spin.vy = 0
+      }
+      spin.dragging = false
+    }
     const drag = state.current.drag
     dragStart.current = null
     state.current.drag = null
@@ -915,6 +979,9 @@ export default function Sketchbook({ category, onClose }: { category: BookCatego
           </svg>
           Open sketchbook
         </button>
+      ) : null}
+      {!opened ? (
+        <p className="sketchbook-inspect-hint">Drag to turn it around</p>
       ) : (
         <>
           <button type="button" className="sketchbook-nav is-prev" onClick={prev} aria-label="Previous page">
@@ -930,6 +997,31 @@ export default function Sketchbook({ category, onClose }: { category: BookCatego
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
           </button>
           <div className="sketchbook-footer" aria-live="polite">
+            <nav className="sketchbook-dots" aria-label="Pages">
+              {openings.map((opening, j) => {
+                const first = piecesOfOpening(opening)[0]
+                const thumb = first ? getResponsiveImage(first.image.src, { maxWidth: 640, includeOriginal: false }).src : null
+                const current = target === j + 1
+                return (
+                  <button
+                    key={j}
+                    type="button"
+                    className={`sketchbook-dot${current ? ' is-current' : ''}`}
+                    aria-label={`Go to page ${j + 1}`}
+                    aria-current={current ? 'page' : undefined}
+                    onClick={() => setTarget(j + 1)}
+                  >
+                    {thumb && <img src={thumb} alt="" draggable={false} decoding="async" />}
+                  </button>
+                )
+              })}
+              <button
+                type="button"
+                className={`sketchbook-dot is-end${target === leafCount ? ' is-current' : ''}`}
+                aria-label="Go to the end"
+                onClick={() => setTarget(leafCount)}
+              />
+            </nav>
             {visiblePages ? `${visiblePages} / ${sketchCount}` : target === leafCount ? 'The end' : `${sketchCount} ${book.title.toLowerCase()}`}
             <span className="sketchbook-hint">Drag the pages or use ← →</span>
           </div>

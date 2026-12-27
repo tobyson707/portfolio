@@ -9496,7 +9496,7 @@ canvas {
 .sketchbook-stage {
   position: absolute;
   inset: 0;
-  cursor: pointer;
+  cursor: grab;
   touch-action: none;
 }
 
@@ -9608,6 +9608,85 @@ canvas {
   outline-offset: 3px;
 }
 
+.sketchbook-stage:not(.is-open):active {
+  cursor: grabbing;
+}
+
+.sketchbook-inspect-hint {
+  position: absolute;
+  left: 50%;
+  bottom: max(env(safe-area-inset-bottom, 0px), clamp(8px, 2vh, 18px));
+  transform: translateX(-50%);
+  margin: 0;
+  color: #8d8984;
+  font-size: 11.5px;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* Page navigator: one round thumbnail per opening; the current one grows */
+.sketchbook-dots {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 44px;
+  max-width: min(86vw, 760px);
+  padding: 0 18px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.sketchbook-dots::-webkit-scrollbar {
+  display: none;
+}
+.sketchbook-dot {
+  flex: none;
+  position: relative;
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  overflow: hidden;
+  background: #3a3836;
+  cursor: pointer;
+  opacity: 0.7;
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease, margin 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.sketchbook-dot img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  pointer-events: none;
+}
+.sketchbook-dot.is-end {
+  background: #d8d8d8;
+  width: 7px;
+  border-radius: 0 14px 14px 0;
+}
+.sketchbook-dot.is-current {
+  transform: scale(2.2);
+  margin: 0 10px;
+  opacity: 1;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.5);
+}
+.sketchbook-dot:focus-visible {
+  outline: 2px solid #F15723;
+  outline-offset: 2px;
+}
+@media (hover: hover) {
+  .sketchbook-dot:not(.is-current):hover {
+    opacity: 1;
+    transform: scale(1.35);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sketchbook-dot {
+    transition: none;
+  }
+}
+
 @media (max-width: 640px) {
   /* Phones: arrows sit low so they don't cover the page */
   .sketchbook-nav {
@@ -9617,5 +9696,13 @@ canvas {
   }
   .sketchbook-hint {
     display: none;
+  }
+  .sketchbook-dots {
+    gap: 8px;
+    max-width: calc(100vw - 150px);
+  }
+  .sketchbook-dot {
+    width: 10px;
+    height: 10px;
   }
 }
