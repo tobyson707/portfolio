@@ -4,7 +4,7 @@ import { motion } from 'framer-motion'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 import { illustrationGallery, type IllustrationImage } from '../data/worksManifest'
-import { getResponsiveImage } from '../utils/responsiveImage'
+import { getImageDimensions, getResponsiveImage } from '../utils/responsiveImage'
 import { useModalLock } from '../hooks/useModalLock'
 
 export type BookCategory = 'paintings' | 'sketches' | 'studies'
@@ -39,7 +39,8 @@ type BookInfo = (typeof BOOKS)[BookCategory]
  * Paintings, Sketches and Studies as 3D sketchbooks: a closed book floats on a dark desk, opens when clicked,
  * and its pages are turned by dragging, the arrow buttons or the arrow keys.
  *
- * Every opening shows two pieces, one on each page; the intro shares the first opening. Leaf i carries
+ * Every opening shows two pieces, one on each page (the intro shares the first opening), or one
+ * wide piece across both pages. Leaf i carries
  * page 2i on its front (right-hand side while unturned) and page 2i + 1 on its back (left-hand
  * side once turned), so opening j (0-based) is the back of leaf j plus the front of leaf j + 1.
  * Only the openings near the current one are drawn into textures, so memory stays bounded on phones.
@@ -60,25 +61,52 @@ const ACCENT = '#F15723'
 const LOAD_RADIUS = 2
 const KEEP_RADIUS = 5
 
-type PageItem =
-  | { kind: 'intro'; count: number; book: BookInfo }
-  | { kind: 'sketch'; image: IllustrationImage; number: number }
-  | { kind: 'blank' }
+type SketchItem = { kind: 'sketch'; image: IllustrationImage; number: number }
+type PageItem = { kind: 'intro'; count: number; book: BookInfo } | SketchItem | { kind: 'blank' }
 
-/** One opening: a piece (or the intro) on each page */
-type Opening = { left: PageItem; right: PageItem }
+/** One opening: a piece (or the intro) on each page, or one wide piece across both */
+type Opening = { left: PageItem; right: PageItem; full?: SketchItem }
+
+// Pieces at least this much wider than tall take a whole opening
+const WIDE_RATIO = 1.3
+
+function isWide(image: IllustrationImage): boolean {
+  const dims = image.width && image.height ? { width: image.width, height: image.height } : getImageDimensions(image.src)
+  return dims ? dims.width / dims.height >= WIDE_RATIO : false
+}
 
 type PageSpec = { kind: 'cover' } | { kind: 'back' } | { kind: 'half'; opening: number; side: 'left' | 'right' }
 
 function buildOpenings(images: IllustrationImage[], book: BookInfo): Opening[] {
-  const items: PageItem[] = [
-    { kind: 'intro', count: images.length, book },
-    ...images.map((image, i) => ({ kind: 'sketch' as const, image, number: i + 1 })),
-  ]
+  const blank: PageItem = { kind: 'blank' }
   const openings: Opening[] = []
-  for (let i = 0; i < items.length; i += 2) {
-    openings.push({ left: items[i], right: items[i + 1] ?? { kind: 'blank' } })
+  let left: PageItem | null = { kind: 'intro', count: images.length, book }
+  // A wide piece that arrives while a page is waiting for its partner is held back one opening,
+  // so no page is left empty
+  const held: SketchItem[] = []
+  const flushHeld = () => {
+    while (held.length) {
+      const full = held.shift()
+      if (full) openings.push({ left: blank, right: blank, full })
+    }
   }
+  images.forEach((image, i) => {
+    const item: SketchItem = { kind: 'sketch', image, number: i + 1 }
+    if (isWide(image)) {
+      if (left) held.push(item)
+      else openings.push({ left: blank, right: blank, full: item })
+      return
+    }
+    if (left) {
+      openings.push({ left, right: item })
+      left = null
+      flushHeld()
+    } else {
+      left = item
+    }
+  })
+  if (left) openings.push({ left, right: blank })
+  flushHeld()
   return openings
 }
 
@@ -201,14 +229,34 @@ function drawItem(ctx: CanvasRenderingContext2D, item: PageItem, x0: number, sid
 }
 
 /** One opening, two pages wide: a piece on each page, uncropped */
-function drawOpening(opening: Opening, imgs: { left?: HTMLImageElement; right?: HTMLImageElement } = {}): HTMLCanvasElement {
+type OpeningImages = { left?: HTMLImageElement; right?: HTMLImageElement; full?: HTMLImageElement }
+
+function drawOpening(opening: Opening, imgs: OpeningImages = {}): HTMLCanvasElement {
   const w = TEX_W * 2
   const canvas = makeCanvas(w, TEX_H)
   const ctx = canvas.getContext('2d')
   if (!ctx) return canvas
   paintPaper(ctx, w, TEX_H, PAPER, 0.012)
-  drawItem(ctx, opening.left, 0, 'left', imgs.left)
-  drawItem(ctx, opening.right, TEX_W, 'right', imgs.right)
+  if (opening.full) {
+    // One wide piece across both pages, uncropped
+    const margin = TEX_W * 0.08
+    const boxW = w - margin * 2
+    const boxH = TEX_H - margin * 2 - 30
+    const img = imgs.full
+    if (img && img.naturalWidth > 0) {
+      const scale = Math.min(boxW / img.naturalWidth, boxH / img.naturalHeight)
+      const iw = img.naturalWidth * scale
+      const ih = img.naturalHeight * scale
+      ctx.drawImage(img, margin + (boxW - iw) / 2, margin + (boxH - ih) / 2, iw, ih)
+    }
+    ctx.fillStyle = '#7a756f'
+    ctx.font = '500 22px Poppins, system-ui, sans-serif'
+    ctx.textAlign = 'right'
+    ctx.fillText(String(opening.full.number).padStart(2, '0'), w - TEX_W * 0.09, TEX_H - TEX_W * 0.045)
+  } else {
+    drawItem(ctx, opening.left, 0, 'left', imgs.left)
+    drawItem(ctx, opening.right, TEX_W, 'right', imgs.right)
+  }
 
   // A faint fold line, as on a board book
   const gutter = ctx.createLinearGradient(w / 2 - 24, 0, w / 2 + 24, 0)
@@ -612,23 +660,26 @@ export default function Sketchbook({ category, onClose }: { category: BookCatego
     for (let j = Math.max(0, current - LOAD_RADIUS); j <= Math.min(openings.length - 1, current + LOAD_RADIUS); j++) {
       const opening = openings[j]
       if (textures.current.has(2 * j + 2) || loading.current.has(j)) continue
-      const sides = (['left', 'right'] as const).filter((side) => opening[side].kind === 'sketch')
-      if (sides.length === 0) {
+      const slots: Array<[keyof OpeningImages, SketchItem]> = opening.full
+        ? [['full', opening.full]]
+        : (['left', 'right'] as const).flatMap((side) => {
+            const item = opening[side]
+            return item.kind === 'sketch' ? [[side, item] as [keyof OpeningImages, SketchItem]] : []
+          })
+      if (slots.length === 0) {
         setOpening(j, drawOpening(opening))
         continue
       }
       loading.current.add(j)
-      // Both pieces load together; a failed one leaves its page with just the number
-      const loaded: { left?: HTMLImageElement; right?: HTMLImageElement } = {}
-      let pending = sides.length
-      sides.forEach((side) => {
-        const item = opening[side]
-        if (item.kind !== 'sketch') return
+      // The pieces of an opening load together; a failed one leaves its page with just the number
+      const loaded: OpeningImages = {}
+      let pending = slots.length
+      slots.forEach(([slot, item]) => {
         const img = new Image()
         img.decoding = 'async'
-        img.src = getResponsiveImage(item.image.src, { maxWidth: 960, includeOriginal: false }).src
+        img.src = getResponsiveImage(item.image.src, { maxWidth: slot === 'full' ? 1600 : 960, includeOriginal: false }).src
         const done = (ok: boolean) => {
-          if (ok) loaded[side] = img
+          if (ok) loaded[slot] = img
           pending -= 1
           if (pending > 0) return
           loading.current.delete(j)
@@ -723,7 +774,9 @@ export default function Sketchbook({ category, onClose }: { category: BookCatego
   const currentOpening = opened && target > 0 && target < leafCount ? openings[target - 1] : null
   const visiblePages = (() => {
     if (!currentOpening) return null
-    const nums = [currentOpening.left, currentOpening.right].flatMap((item) => (item.kind === 'sketch' ? [item.number] : []))
+    const nums = currentOpening.full
+      ? [currentOpening.full.number]
+      : [currentOpening.left, currentOpening.right].flatMap((item) => (item.kind === 'sketch' ? [item.number] : []))
     if (nums.length === 0) return null
     return nums.length === 1 ? `${nums[0]}` : `${nums[0]}–${nums[1]}`
   })()
