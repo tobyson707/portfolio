@@ -13,6 +13,7 @@ import NavigationMenu from './ui/NavigationMenu'
 import AboutPage from './ui/AboutPage'
 import NotFoundPage from './ui/NotFoundPage'
 import BackToTop from './ui/BackToTop'
+import OwnerNotice from './ui/OwnerNotice'
 import ErrorBoundary from './ui/ErrorBoundary'
 import CharacterStill from './ui/CharacterStill'
 import { useStore } from './store'
@@ -595,6 +596,7 @@ function PublicPortfolio() {
 
       {/* 底部左侧常驻返回顶部 (Back to Top Button) */}
       <BackToTop />
+      <OwnerNotice />
 
       {/* 底部右侧常驻全局控制 (Global Sound Control) */}
       <div className="global-controls">

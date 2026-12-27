@@ -29,5 +29,10 @@ export default tseslint.config(
         { argsIgnorePattern: '^_', varsIgnorePattern: '^_' },
       ],
     },
+  },
+  {
+    // Vercel Functions run on Node
+    files: ['api/**/*.ts'],
+    languageOptions: { globals: globals.node },
   }
 )

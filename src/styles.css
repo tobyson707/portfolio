@@ -9706,3 +9706,377 @@ canvas {
     height: 10px;
   }
 }
+
+/* ------------------------------------------------- sketchbook owner editor */
+.sketchbook-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.sketchbook-edit-btn {
+  border-color: rgba(241, 87, 35, 0.6);
+}
+
+/* While editing, the book shares the screen with the editor panel */
+.sketchbook-overlay.is-editing {
+  right: var(--sb-editor-w);
+}
+:root {
+  --sb-editor-w: min(400px, 40vw);
+}
+
+.sb-editor {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: var(--sb-editor-w);
+  z-index: 20001;
+  display: flex;
+  flex-direction: column;
+  background: #141416;
+  border-left: 1px solid rgba(255, 255, 255, 0.08);
+  color: #ece8e2;
+  font-family: Poppins, system-ui, sans-serif;
+  font-size: 13px;
+}
+.sb-editor button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.sb-editor button:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+.sb-editor button:focus-visible,
+.sb-editor input:focus-visible,
+.sb-editor textarea:focus-visible,
+.sb-editor select:focus-visible {
+  outline: 2px solid #F15723;
+  outline-offset: 2px;
+}
+.sb-editor-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 18px 20px 12px;
+}
+.sb-editor-eyebrow {
+  margin: 0;
+  color: #F15723;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+.sb-editor-title {
+  margin: 2px 0 0;
+  font-size: 18px;
+  font-weight: 700;
+}
+.sb-editor-done {
+  padding: 8px 16px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 999px;
+  background: transparent;
+}
+.sb-editor-warning {
+  margin: 0 20px 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(241, 87, 35, 0.12);
+  color: #f7b49c;
+  line-height: 1.45;
+}
+.sb-editor-tabs {
+  display: flex;
+  gap: 4px;
+  margin: 0 20px;
+  padding: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.05);
+}
+.sb-editor-tabs button {
+  flex: 1;
+  padding: 8px 6px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #a19d97;
+}
+.sb-editor-tabs button.is-active {
+  background: #ece8e2;
+  color: #141416;
+  font-weight: 600;
+}
+.sb-editor-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 16px 20px;
+  overscroll-behavior: contain;
+}
+.sb-editor-help {
+  margin: 0 0 12px;
+  color: #a19d97;
+  line-height: 1.5;
+}
+.sb-editor-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #F15723 !important;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.sb-editor-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.sb-editor-fields label,
+.sb-editor-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.sb-editor-fields label > span:first-child,
+.sb-editor-field > span:first-child {
+  color: #a19d97;
+  font-size: 11.5px;
+  letter-spacing: 0.04em;
+}
+.sb-editor input:not([type='color']),
+.sb-editor textarea,
+.sb-editor select {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 9px 11px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 10px;
+  background: #0e0e10;
+  color: #ece8e2;
+  font: inherit;
+  resize: vertical;
+}
+.sb-editor-color {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.sb-editor-color input {
+  width: 40px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.sb-editor-cover-pick {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.sb-editor-cover-pick img {
+  width: 56px;
+  height: 64px;
+  object-fit: cover;
+  border-radius: 8px;
+}
+.sb-editor-cover-pick button {
+  padding: 6px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 999px;
+  background: transparent;
+}
+.sb-editor-cover-pick p {
+  margin: 0;
+  color: #77736e;
+}
+.sb-editor-pieces {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sb-piece {
+  position: relative;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #0e0e10;
+  cursor: grab;
+}
+.sb-piece img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  pointer-events: none;
+}
+.sb-piece.is-hidden img {
+  opacity: 0.25;
+  filter: grayscale(1);
+}
+.sb-piece.is-dragging {
+  opacity: 0.4;
+}
+.sb-piece-num {
+  position: absolute;
+  top: 5px;
+  left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.6);
+  font-size: 10.5px;
+}
+.sb-piece-tools {
+  display: flex;
+  justify-content: space-between;
+  background: rgba(0, 0, 0, 0.55);
+}
+.sb-piece-tools button {
+  flex: 1;
+  padding: 5px 0;
+  border: 0;
+  background: transparent;
+  font-size: 13px;
+  line-height: 1;
+}
+.sb-piece-tools button.is-on {
+  color: #F15723;
+}
+.sb-editor-openings {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sb-opening {
+  display: grid;
+  grid-template-columns: 22px 1fr 130px;
+  align-items: center;
+  gap: 10px;
+  padding: 8px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+}
+.sb-opening-num {
+  color: #77736e;
+  text-align: center;
+}
+.sb-opening-thumbs {
+  display: flex;
+  gap: 3px;
+  min-width: 0;
+  overflow: hidden;
+}
+.sb-opening-thumbs img {
+  width: 26px;
+  height: 26px;
+  flex: none;
+  object-fit: cover;
+  border-radius: 4px;
+}
+.sb-opening-thumbs em {
+  color: #77736e;
+}
+.sb-opening select {
+  padding: 6px 8px;
+}
+.sb-editor-foot {
+  padding: 12px 20px calc(14px + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+.sb-editor-status {
+  margin: 0 0 10px;
+  color: #a19d97;
+}
+.sb-editor-status.is-error {
+  color: #ff8a65;
+}
+.sb-editor-status.is-saved {
+  color: #8fd19e;
+}
+.sb-editor-actions {
+  display: flex;
+  gap: 8px;
+}
+.sb-editor-actions button {
+  flex: 1;
+  padding: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 999px;
+  background: transparent;
+}
+.sb-editor-actions .sb-editor-save {
+  border-color: #F15723;
+  background: #F15723;
+  color: #fff;
+  font-weight: 600;
+}
+.sb-editor-meta {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 12px;
+  color: #77736e;
+  font-size: 12px;
+}
+
+/* Phones and narrow windows: the editor is a sheet over the lower part of the screen */
+@media (max-width: 800px) {
+  :root {
+    --sb-editor-w: 100vw;
+  }
+  .sketchbook-overlay.is-editing {
+    right: 0;
+    bottom: 58vh;
+  }
+  .sb-editor {
+    top: auto;
+    height: 58vh;
+    border-left: 0;
+    border-top: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 16px 16px 0 0;
+  }
+  .sb-editor-pieces {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
+
+/* Result of the owner's "Sign in with Vercel" */
+.owner-notice {
+  position: fixed;
+  left: 50%;
+  bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+  z-index: 30000;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  max-width: calc(100vw - 32px);
+  padding: 12px 14px 12px 18px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+  background: #141416;
+  color: #ece8e2;
+  font: 500 13px/1.4 Poppins, system-ui, sans-serif;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+}
+.owner-notice.is-ok {
+  border-color: rgba(143, 209, 158, 0.5);
+}
+.owner-notice.is-denied,
+.owner-notice.is-error {
+  border-color: rgba(255, 138, 101, 0.5);
+}
+.owner-notice button {
+  border: 0;
+  background: none;
+  color: #a19d97;
+  font: inherit;
+  cursor: pointer;
+}

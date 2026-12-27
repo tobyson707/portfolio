@@ -40,7 +40,8 @@ function toThumbSrc(src: string): string {
 const EASE = [0.22, 1, 0.36, 1]
 
 // Overlays opened on top of a Works detail; Escape must close these before the detail itself
-const NESTED_OVERLAY_SELECTOR = '.wk-viewer-root, .product-detail-modal-root, .sturvs-artwork-viewer'
+// (the sketchbook editor counts: Esc there must not throw away unsaved edits)
+const NESTED_OVERLAY_SELECTOR = '.wk-viewer-root, .product-detail-modal-root, .sturvs-artwork-viewer, .sb-editor'
 
 // 一张全高板块卡：左侧分类信息，右侧配图，下方紧跟作品清单
 function SectionCard({

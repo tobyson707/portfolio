@@ -3,41 +3,24 @@ import { createPortal } from 'react-dom'
 import { motion } from 'framer-motion'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
-import { illustrationGallery, type IllustrationImage } from '../data/worksManifest'
-import { getImageDimensions, getResponsiveImage } from '../utils/responsiveImage'
+import { getResponsiveImage } from '../utils/responsiveImage'
+import type { BookCategory } from '../sketchbook/bookConfig'
+import {
+  piecesOfOpening,
+  buildPages,
+  resolveBook,
+  type BookInfo,
+  type Opening,
+  type PageItem,
+  type PageSpec,
+  type SketchItem,
+} from '../sketchbook/layout'
 import { useModalLock } from '../hooks/useModalLock'
+import { sameConfig, type BookConfig } from '../sketchbook/bookConfig'
+import { useBooks } from '../sketchbook/useBooks'
+import SketchbookEditor from './SketchbookEditor'
 
-export type BookCategory = 'paintings' | 'sketches' | 'studies'
-
-/** Per-book wording and cover colour */
-/** layout: 'pairs' puts one piece on each page; 'mixed' varies the openings between grids, single pages and spreads */
-const BOOKS: Record<BookCategory, { title: string; tagline: string; intro: string; outro: string; cover: string; layout: 'pairs' | 'mixed' }> = {
-  paintings: {
-    title: 'PAINTINGS',
-    tagline: 'some polished stuffs',
-    intro: 'Some polished stuffs.',
-    outro: 'That’s all the paint for now. Or is it?',
-    cover: '#2a1512',
-    layout: 'pairs',
-  },
-  sketches: {
-    title: 'SKETCHES',
-    tagline: 'the quick ones',
-    intro: 'A few rough ideas that made it out of my head.',
-    outro: 'Thanks for flipping through.',
-    cover: '#19191c',
-    layout: 'mixed',
-  },
-  studies: {
-    title: 'STUDIES',
-    tagline: 'random studies',
-    intro: 'Random studies.',
-    outro: 'Still figuring things out. That’s the fun part.',
-    cover: '#13221f',
-    layout: 'mixed',
-  },
-}
-type BookInfo = (typeof BOOKS)[BookCategory]
+export type { BookCategory }
 
 /**
  * Paintings, Sketches and Studies as 3D sketchbooks: a closed book floats on a dark desk, opens when clicked,
@@ -64,131 +47,6 @@ const ACCENT = '#F15723'
 // Openings within this distance of the current one get real textures; beyond KEEP they are freed
 const LOAD_RADIUS = 2
 const KEEP_RADIUS = 5
-
-type SketchItem = { kind: 'sketch'; image: IllustrationImage; number: number }
-type GridItem = { kind: 'grid'; items: SketchItem[] }
-type PageItem = { kind: 'intro'; count: number; book: BookInfo } | SketchItem | GridItem | { kind: 'blank' }
-
-/** Every piece on a page item, in reading order */
-function piecesOf(item: PageItem): SketchItem[] {
-  if (item.kind === 'sketch') return [item]
-  if (item.kind === 'grid') return item.items
-  return []
-}
-
-function piecesOfOpening(o: Opening): SketchItem[] {
-  return o.full ? [o.full] : [...piecesOf(o.left), ...piecesOf(o.right)]
-}
-
-/** One opening: a piece (or the intro) on each page, or one wide piece across both */
-type Opening = { left: PageItem; right: PageItem; full?: SketchItem }
-
-// Pieces at least this much wider than tall take a whole opening
-const WIDE_RATIO = 1.3
-
-function isWide(image: IllustrationImage): boolean {
-  const dims = image.width && image.height ? { width: image.width, height: image.height } : getImageDimensions(image.src)
-  return dims ? dims.width / dims.height >= WIDE_RATIO : false
-}
-
-type PageSpec = { kind: 'cover' } | { kind: 'back' } | { kind: 'half'; opening: number; side: 'left' | 'right' }
-
-// The rhythm of a mixed book after its first opening: g = four-piece grid page, s = one piece on the page,
-// spread = one piece across both pages
-const MIXED_PATTERN: Array<['g' | 's', 'g' | 's'] | 'spread'> = [
-  ['s', 's'],
-  ['g', 'g'],
-  'spread',
-  ['g', 's'],
-  ['s', 'g'],
-  'spread',
-  ['g', 'g'],
-  ['s', 's'],
-]
-
-function buildMixedOpenings(images: IllustrationImage[], book: BookInfo): Opening[] {
-  const blank: PageItem = { kind: 'blank' }
-  const toItem = (image: IllustrationImage): SketchItem => ({ kind: 'sketch', image, number: 0 })
-  // Wide pieces always get a spread; they wait for the next spread in the rhythm
-  const wide = images.filter(isWide).map(toItem)
-  const queue = images.filter((image) => !isWide(image)).map(toItem)
-  const page = (type: 'g' | 's'): PageItem => {
-    if (queue.length === 0) return blank
-    if (type === 's') return queue.shift() ?? blank
-    return { kind: 'grid', items: queue.splice(0, 4) }
-  }
-  const openings: Opening[] = [{ left: { kind: 'intro', count: images.length, book }, right: page('g') }]
-  for (let i = 0; queue.length > 0 || wide.length > 0; i++) {
-    const step = MIXED_PATTERN[i % MIXED_PATTERN.length]
-    if (step === 'spread') {
-      const full = wide.shift() ?? queue.shift()
-      if (full) openings.push({ left: blank, right: blank, full })
-      continue
-    }
-    if (queue.length === 0) continue
-    openings.push({ left: page(step[0]), right: page(step[1]) })
-  }
-  return openings
-}
-
-/** Number the pieces in the order they appear in the book, which the layout can change */
-function renumber(openings: Opening[]): Opening[] {
-  let n = 0
-  const num = (item: PageItem): PageItem => {
-    if (item.kind === 'sketch') return { ...item, number: ++n }
-    if (item.kind === 'grid') return { ...item, items: item.items.map((piece) => ({ ...piece, number: ++n })) }
-    return item
-  }
-  return openings.map((o) => {
-    if (o.full) return { ...o, full: { ...o.full, number: ++n } }
-    const left = num(o.left)
-    return { left, right: num(o.right) }
-  })
-}
-
-function buildOpenings(images: IllustrationImage[], book: BookInfo): Opening[] {
-  const blank: PageItem = { kind: 'blank' }
-  if (book.layout === 'mixed') return renumber(buildMixedOpenings(images, book))
-  const openings: Opening[] = []
-  let left: PageItem | null = { kind: 'intro', count: images.length, book }
-  // A wide piece that arrives while a page is waiting for its partner is held back one opening,
-  // so no page is left empty
-  const held: SketchItem[] = []
-  const flushHeld = () => {
-    while (held.length) {
-      const full = held.shift()
-      if (full) openings.push({ left: blank, right: blank, full })
-    }
-  }
-  images.forEach((image, i) => {
-    const item: SketchItem = { kind: 'sketch', image, number: i + 1 }
-    if (isWide(image)) {
-      if (left) held.push(item)
-      else openings.push({ left: blank, right: blank, full: item })
-      return
-    }
-    if (left) {
-      openings.push({ left, right: item })
-      left = null
-      flushHeld()
-    } else {
-      left = item
-    }
-  })
-  if (left) openings.push({ left, right: blank })
-  flushHeld()
-  return renumber(openings)
-}
-
-function buildPages(openings: Opening[]): PageSpec[] {
-  const pages: PageSpec[] = [{ kind: 'cover' }]
-  openings.forEach((_, j) => {
-    pages.push({ kind: 'half', opening: j, side: 'left' })
-    pages.push({ kind: 'half', opening: j, side: 'right' })
-  })
-  pages.push({ kind: 'back' })
-  return pages
-}
 
 /* ---------------------------------------------------------------- textures */
 
@@ -224,7 +82,7 @@ function wrapLines(ctx: CanvasRenderingContext2D, text: string, maxWidth: number
 }
 
 /** Front or back cover, one page wide. The back cover sits on a back face, so it is pre-mirrored. */
-function drawCover(kind: 'cover' | 'back', book: BookInfo): HTMLCanvasElement {
+function drawCover(kind: 'cover' | 'back', book: BookInfo, coverImg?: HTMLImageElement): HTMLCanvasElement {
   const canvas = makeCanvas(TEX_W, TEX_H)
   const ctx = canvas.getContext('2d')
   if (!ctx) return canvas
@@ -234,6 +92,31 @@ function drawCover(kind: 'cover' | 'back', book: BookInfo): HTMLCanvasElement {
   }
   paintPaper(ctx, TEX_W, TEX_H, book.cover, 0.035)
   ctx.textAlign = 'center'
+  if (kind === 'cover' && coverImg && coverImg.naturalWidth > 0) {
+    // A piece fills the cover; the cover colour shades its lower part so the title stays readable
+    const scale = Math.max(TEX_W / coverImg.naturalWidth, TEX_H / coverImg.naturalHeight)
+    const iw = coverImg.naturalWidth * scale
+    const ih = coverImg.naturalHeight * scale
+    ctx.drawImage(coverImg, (TEX_W - iw) / 2, (TEX_H - ih) / 2, iw, ih)
+    const shade = ctx.createLinearGradient(0, TEX_H * 0.25, 0, TEX_H)
+    shade.addColorStop(0, 'rgba(0,0,0,0)')
+    shade.addColorStop(0.45, `${book.cover}d9`)
+    shade.addColorStop(1, book.cover)
+    ctx.fillStyle = shade
+    ctx.fillRect(0, 0, TEX_W, TEX_H)
+    ctx.fillStyle = '#f4f1ec'
+    ctx.font = '800 96px Poppins, system-ui, sans-serif'
+    const fit = Math.min(1, (TEX_W * 0.82) / ctx.measureText(book.title).width)
+    ctx.font = `800 ${Math.floor(96 * fit)}px Poppins, system-ui, sans-serif`
+    ctx.fillText(book.title, TEX_W / 2, TEX_H * 0.7)
+    ctx.font = '500 32px Poppins, system-ui, sans-serif'
+    ctx.fillStyle = '#d6d1ca'
+    ctx.fillText(book.tagline, TEX_W / 2, TEX_H * 0.7 + 56)
+    ctx.fillStyle = '#f4f1ec'
+    ctx.font = '700 30px Poppins, system-ui, sans-serif'
+    ctx.fillText('TOBI XP', TEX_W / 2, TEX_H * 0.92)
+    return canvas
+  }
   if (kind === 'cover') {
     ctx.fillStyle = '#f4f1ec'
     ctx.font = '800 108px Poppins, system-ui, sans-serif'
@@ -666,11 +549,36 @@ function makeDeskBackground(): string | null {
   return canvas.toDataURL('image/jpeg', 0.85)
 }
 
+const NO_EDITS: BookConfig = {}
+
+/** The value, once it has stopped changing for `delay` ms (0: at once) */
+function useSettled<T>(value: T, delay: number): T {
+  const [settled, setSettled] = useState(value)
+  useEffect(() => {
+    if (delay === 0) {
+      setSettled(value)
+      return
+    }
+    const id = window.setTimeout(() => setSettled(value), delay)
+    return () => window.clearTimeout(id)
+  }, [value, delay])
+  return delay === 0 ? value : settled
+}
+
 export default function Sketchbook({ category, onClose }: { category: BookCategory; onClose: () => void }) {
   useModalLock()
-  const book = BOOKS[category]
-  const images = illustrationGallery[category]
-  const openings = useMemo(() => buildOpenings(images, book), [images, book])
+  const books = useBooks((s) => s.books)
+  const owner = useBooks((s) => s.owner)
+  const load = useBooks((s) => s.load)
+  useEffect(() => load(), [load])
+
+  // While the owner edits, the book shows the draft; typing settles briefly before the pages redraw
+  const [draft, setDraft] = useState<BookConfig | null>(null)
+  const config = useSettled(draft ?? books[category] ?? NO_EDITS, draft ? 250 : 0)
+  const resolved = useMemo(() => resolveBook(category, config), [category, config])
+  const book = resolved.info
+  const images = resolved.images
+  const openings = resolved.openings
   const pages = useMemo(() => buildPages(openings), [openings])
   const leafCount = pages.length / 2
   const reducedMotion =
@@ -732,14 +640,47 @@ export default function Sketchbook({ category, onClose }: { category: BookCatego
     [materials]
   )
 
-  // Covers are drawn once
+  // When the owner's edits change the book, drop every drawn page; loads still in flight for the old
+  // layout are ignored by their generation
+  const generation = useRef(0)
+  const firstLayout = useRef(true)
+  useEffect(() => {
+    if (firstLayout.current) {
+      firstLayout.current = false
+      return
+    }
+    generation.current += 1
+    textures.current.forEach((t) => t.dispose())
+    textures.current.clear()
+    loading.current.clear()
+    // Pages far from the current one fall back to plain paper until they are drawn again
+    for (let p = 0; p < leafCount * 2; p++) applyTexture(p)
+    setTarget((t) => Math.min(t, leafCount))
+  }, [openings, book, leafCount, applyTexture])
+
+  // Covers: drawn plain at once, redrawn with the cover piece once it loads
   useEffect(() => {
     if (!glReady) return
     const last = pages.length - 1
-    if (!textures.current.has(0)) textures.current.set(0, toTexture(drawCover('cover', book), anisotropy.current))
-    if (!textures.current.has(last)) textures.current.set(last, toTexture(drawCover('back', book), anisotropy.current))
+    const setCover = (page: number, canvas: HTMLCanvasElement) => {
+      textures.current.get(page)?.dispose()
+      textures.current.set(page, toTexture(canvas, anisotropy.current))
+      applyTexture(page)
+    }
+    if (!textures.current.has(0)) setCover(0, drawCover('cover', book))
+    if (!textures.current.has(last)) setCover(last, drawCover('back', book))
     for (let p = 0; p < pages.length; p++) applyTexture(p)
-  }, [glReady, pages.length, applyTexture, book])
+    if (!book.coverImage) return
+    const gen = generation.current
+    const img = new Image()
+    img.decoding = 'async'
+    img.src = getResponsiveImage(book.coverImage, { maxWidth: 960, includeOriginal: false }).src
+    img.onload = () => {
+      if (!mounted.current || gen !== generation.current) return
+      setCover(0, drawCover('cover', book, img))
+    }
+    img.onerror = () => console.warn('Sketchbook cover image failed to load:', book.coverImage)
+  }, [glReady, pages.length, applyTexture, book, openings])
 
   // Load the openings around the current one, free the ones far away
   useEffect(() => {
@@ -776,6 +717,7 @@ export default function Sketchbook({ category, onClose }: { category: BookCatego
         continue
       }
       loading.current.add(j)
+      const gen = generation.current
       // The pieces of an opening load together; a failed one leaves its spot blank
       const loaded: OpeningImages = new Map()
       // Smaller files when four share a page
@@ -789,9 +731,9 @@ export default function Sketchbook({ category, onClose }: { category: BookCatego
           if (ok) loaded.set(piece, img)
           pending -= 1
           if (pending > 0) return
+          // Loads finish after a page turn too: keep them, unless the book has closed or been re-laid out
+          if (!mounted.current || gen !== generation.current) return
           loading.current.delete(j)
-          // Loads finish after a page turn too: keep them, unless the book has closed
-          if (!mounted.current) return
           setOpening(j, drawOpening(opening, loaded))
         }
         img.onload = () => done(true)
@@ -800,7 +742,7 @@ export default function Sketchbook({ category, onClose }: { category: BookCatego
     }
   }, [target, glReady, openings, applyTexture])
 
-  // Free every GPU resource when the sketchbook closes
+  // Free every GPU resource when the sketchbook closes; materials also when the page count changes
   const mounted = useRef(true)
   useEffect(() => {
     const texMap = textures.current
@@ -810,13 +752,17 @@ export default function Sketchbook({ category, onClose }: { category: BookCatego
       texMap.forEach((t) => t.dispose())
       texMap.clear()
       paper.current?.dispose()
+      cornerMask.dispose()
+    }
+  }, [cornerMask])
+  useEffect(
+    () => () =>
       materials.forEach((m) => {
         m.front.dispose()
         m.back.dispose()
-      })
-      cornerMask.dispose()
-    }
-  }, [materials, cornerMask])
+      }),
+    [materials]
+  )
 
   const open = useCallback(() => {
     setOpened(true)
@@ -838,6 +784,9 @@ export default function Sketchbook({ category, onClose }: { category: BookCatego
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // Arrow keys move the caret while typing in the editor
+      const el = e.target as HTMLElement | null
+      if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return
       if (e.key === 'ArrowRight') next()
       else if (e.key === 'ArrowLeft') prev()
     }
@@ -928,9 +877,17 @@ export default function Sketchbook({ category, onClose }: { category: BookCatego
   const deskBackground = useMemo(() => makeDeskBackground(), [])
 
   // Rendered on <body> so it covers the fixed hero frame, logo and sound button
+  const startEditing = () => setDraft(books[category] ?? {})
+  const stopEditing = () => {
+    const unsaved = draft && !sameConfig(draft, books[category])
+    if (unsaved && !window.confirm('Leave without saving? Your changes to this book are lost.')) return
+    setDraft(null)
+  }
+
   return createPortal(
+    <>
     <motion.div
-      className="sketchbook-overlay"
+      className={`sketchbook-overlay${draft ? ' is-editing' : ''}`}
       style={deskBackground ? { backgroundImage: `radial-gradient(ellipse at 50% 45%, rgba(255,255,255,0.05), transparent 65%), url(${deskBackground})` } : undefined}
       role="dialog"
       aria-modal="true"
@@ -946,10 +903,18 @@ export default function Sketchbook({ category, onClose }: { category: BookCatego
           <span className="sturvs-brand-dot" aria-hidden="true">·</span>
           <span className="sturvs-brand-meta">{book.tagline.toUpperCase()}</span>
         </div>
-        <button type="button" className="sturvs-return-btn" onClick={onClose} aria-label="Back to Works" title="Back to Works (Esc)">
+        <div className="sketchbook-header-actions">
+        {owner && !draft && (
+          <button type="button" className="sturvs-return-btn sketchbook-edit-btn" onClick={startEditing} title="Edit this sketchbook (owner only)">
+            <span className="sturvs-return-icon" aria-hidden="true">✎</span>
+            <span className="sturvs-return-label">EDIT</span>
+          </button>
+        )}
+        <button type="button" className="sturvs-return-btn" onClick={draft ? stopEditing : onClose} aria-label="Back to Works" title="Back to Works (Esc)">
           <span className="sturvs-return-icon" aria-hidden="true">✕</span>
           <span className="sturvs-return-label">WORKS</span>
         </button>
+        </div>
       </header>
 
       <div
@@ -1027,7 +992,9 @@ export default function Sketchbook({ category, onClose }: { category: BookCatego
           </div>
         </>
       )}
-    </motion.div>,
+    </motion.div>
+    {draft && <SketchbookEditor category={category} draft={draft} onChange={setDraft} onDone={stopEditing} />}
+    </>,
     document.body
   )
 }
