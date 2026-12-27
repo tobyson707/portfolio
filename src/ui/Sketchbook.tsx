@@ -201,7 +201,7 @@ function drawCover(kind: 'cover' | 'back', book: BookInfo): HTMLCanvasElement {
 }
 
 /** Draw one page's content into the half of an opening canvas that starts at x0 */
-function drawItem(ctx: CanvasRenderingContext2D, item: PageItem, x0: number, side: 'left' | 'right', img?: HTMLImageElement) {
+function drawItem(ctx: CanvasRenderingContext2D, item: PageItem, x0: number, img?: HTMLImageElement) {
   const cx = x0 + TEX_W / 2
   if (item.kind === 'intro') {
     ctx.fillStyle = INK
@@ -219,20 +219,28 @@ function drawItem(ctx: CanvasRenderingContext2D, item: PageItem, x0: number, sid
     return
   }
   if (item.kind !== 'sketch') return
-  const margin = TEX_W * 0.09
-  const boxW = TEX_W - margin * 2
-  const boxH = TEX_H - margin * 2 - 40
-  if (img && img.naturalWidth > 0) {
-    const scale = Math.min(boxW / img.naturalWidth, boxH / img.naturalHeight)
-    const iw = img.naturalWidth * scale
-    const ih = img.naturalHeight * scale
-    ctx.drawImage(img, x0 + margin + (boxW - iw) / 2, margin + (boxH - ih) / 2, iw, ih)
-  }
-  // Page number in the outer bottom corner
-  ctx.fillStyle = '#7a756f'
-  ctx.font = '500 22px Poppins, system-ui, sans-serif'
-  ctx.textAlign = side === 'left' ? 'left' : 'right'
-  ctx.fillText(String(item.number).padStart(2, '0'), side === 'left' ? x0 + margin : x0 + TEX_W - margin, TEX_H - margin * 0.5)
+  if (img) drawFilled(ctx, img, x0, 0, TEX_W, TEX_H)
+}
+
+// Most pieces are square or 4:5 on a slightly taller page, so filling it trims only a sliver.
+// A piece that would lose more than this share of itself is shown whole instead.
+const MAX_TRIM = 0.15
+
+/** Fill the box with the image, edge to edge; fall back to showing it whole if that would trim too much */
+function drawFilled(ctx: CanvasRenderingContext2D, img: HTMLImageElement, x: number, y: number, w: number, h: number) {
+  if (img.naturalWidth <= 0) return
+  const cover = Math.max(w / img.naturalWidth, h / img.naturalHeight)
+  const contain = Math.min(w / img.naturalWidth, h / img.naturalHeight)
+  const trim = 1 - contain / cover
+  const scale = trim <= MAX_TRIM ? cover : contain
+  const iw = img.naturalWidth * scale
+  const ih = img.naturalHeight * scale
+  ctx.save()
+  ctx.beginPath()
+  ctx.rect(x, y, w, h)
+  ctx.clip()
+  ctx.drawImage(img, x + (w - iw) / 2, y + (h - ih) / 2, iw, ih)
+  ctx.restore()
 }
 
 /** One opening, two pages wide: a piece on each page, uncropped */
@@ -245,24 +253,11 @@ function drawOpening(opening: Opening, imgs: OpeningImages = {}): HTMLCanvasElem
   if (!ctx) return canvas
   paintPaper(ctx, w, TEX_H, PAPER, 0.012)
   if (opening.full) {
-    // One wide piece across both pages, uncropped
-    const margin = TEX_W * 0.08
-    const boxW = w - margin * 2
-    const boxH = TEX_H - margin * 2 - 30
-    const img = imgs.full
-    if (img && img.naturalWidth > 0) {
-      const scale = Math.min(boxW / img.naturalWidth, boxH / img.naturalHeight)
-      const iw = img.naturalWidth * scale
-      const ih = img.naturalHeight * scale
-      ctx.drawImage(img, margin + (boxW - iw) / 2, margin + (boxH - ih) / 2, iw, ih)
-    }
-    ctx.fillStyle = '#7a756f'
-    ctx.font = '500 22px Poppins, system-ui, sans-serif'
-    ctx.textAlign = 'right'
-    ctx.fillText(String(opening.full.number).padStart(2, '0'), w - TEX_W * 0.09, TEX_H - TEX_W * 0.045)
+    // One wide piece across both pages
+    if (imgs.full) drawFilled(ctx, imgs.full, 0, 0, w, TEX_H)
   } else {
-    drawItem(ctx, opening.left, 0, 'left', imgs.left)
-    drawItem(ctx, opening.right, TEX_W, 'right', imgs.right)
+    drawItem(ctx, opening.left, 0, imgs.left)
+    drawItem(ctx, opening.right, TEX_W, imgs.right)
   }
 
   // A faint fold line, as on a board book
