@@ -17,7 +17,7 @@ import ProductDesignView from './ProductDesignView'
 import SturvsCanvas from './SturvsCanvas'
 import Sketchbook, { type BookCategory } from './Sketchbook'
 import IllustrationsRoom from './IllustrationsRoom'
-import DesignsDesktop, { type DesignFolder } from './DesignsDesktop'
+import DesignsRoom, { type DesignFolder } from './DesignsRoom'
 import { CategoryList, CategoryRow, FloatingCategoryCard } from './CategoryList'
 import {
   type CategoryPersonality,
@@ -60,7 +60,7 @@ function SectionDoor({ section, onEnter, innerRef }: { section: WorkSection; onE
         type="button"
         className={`wk-door wk-door--${room}`}
         onClick={() => onEnter(room)}
-        aria-label={room === 'illustrations' ? 'Open the illustrations sketchbooks' : 'Open the designs desktop'}
+        aria-label={room === 'illustrations' ? 'Open the illustrations sketchbooks' : 'Open the design folders'}
       >
         <span className="wk-door-head">
           <span className="wk-card-no">{section.no}</span>
@@ -81,7 +81,7 @@ function SectionDoor({ section, onEnter, innerRef }: { section: WorkSection; onE
             />
           )}
           <span className="wk-door-cta">
-            {room === 'illustrations' ? 'Open the sketchbooks' : 'Boot up the desktop'}
+            {room === 'illustrations' ? 'Open the sketchbooks' : 'Open the folders'}
             <span aria-hidden="true">→</span>
           </span>
         </span>
@@ -972,8 +972,8 @@ export default function Works({
           />
         )}
         {!quick && room === 'designs' && (
-          <DesignsDesktop
-            key="designs-desktop"
+          <DesignsRoom
+            key="designs-room"
             covered={Boolean(active)}
             onLaunch={(folder) => openDetail(findItem(...DESIGN_ITEMS[folder]))}
             onClose={closeRoom}
