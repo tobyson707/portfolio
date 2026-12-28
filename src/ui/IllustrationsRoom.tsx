@@ -14,9 +14,6 @@ import { drawCover, makeDeskBackground } from '../sketchbook/draw'
 
 const NO_EDITS = {}
 
-/** DESK 01, the live drawing desk */
-const DESK_URL = 'https://desk.tobixp.com'
-
 /** The book's real cover, drawn the same way as in the 3D sketchbook, including the owner's edits */
 function useCoverImage(category: BookCategory): { src: string | null; title: string; tagline: string; count: number } {
   const config = useBooks((s) => s.books[category]) ?? NO_EDITS
@@ -127,15 +124,14 @@ export default function IllustrationsRoom({
       </div>
       <footer className="ill-room-foot">
         <p className="ill-room-hint">Pick a sketchbook</p>
-        {/* DESK 01: Tobi's live drawing desk, a separate site */}
-        <a className="ill-desk-link" href={DESK_URL} target="_blank" rel="noopener noreferrer">
+        {/* DESK 01, Tobi's live drawing desk: not launched yet. Once it is, this becomes a link to desk.tobixp.com */}
+        <p className="ill-desk-link is-soon">
           <span className="ill-desk-dot" aria-hidden="true" />
           <span className="ill-desk-name">DESK 01</span>
           <span className="ill-desk-sep" aria-hidden="true">·</span>
-          <span>Watch me draw live</span>
-          <span aria-hidden="true">↗</span>
-          <span className="sr-only"> (opens in a new tab)</span>
-        </a>
+          <span className="ill-desk-what">Live drawing desk</span>
+          <span className="ill-desk-badge">Coming soon</span>
+        </p>
       </footer>
     </motion.div>,
     document.body

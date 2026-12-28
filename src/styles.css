@@ -10399,13 +10399,38 @@ canvas {
   }
 }
 @media (hover: hover) {
-  .ill-desk-link:hover {
+  .ill-desk-link:not(.is-soon):hover {
     border-color: rgba(255, 59, 48, 0.6);
     background: rgba(30, 20, 20, 0.85);
   }
 }
-.ill-desk-link:active {
+.ill-desk-link:not(.is-soon):active {
   transform: scale(0.97);
+}
+/* Not launched yet: a quiet label, not a link */
+.ill-desk-link > span {
+  white-space: nowrap;
+}
+.ill-desk-link.is-soon {
+  margin: 0;
+  color: #a19d97;
+  border-color: rgba(255, 255, 255, 0.1);
+  cursor: default;
+}
+.ill-desk-link.is-soon .ill-desk-dot {
+  background: #5d5a56;
+  animation: none;
+}
+.ill-desk-badge {
+  margin-left: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(241, 87, 35, 0.15);
+  color: #F15723;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
 }
 .ill-desk-link:focus-visible {
   outline: 2px solid #F15723;
@@ -10450,6 +10475,18 @@ canvas {
   }
   .ill-room-foot {
     padding-bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+  }
+  .ill-desk-link {
+    gap: 6px;
+    padding: 9px 12px;
+    font-size: 12px;
+  }
+}
+/* The smallest phones: just the name and the badge */
+@media (max-width: 360px) {
+  .ill-desk-sep,
+  .ill-desk-what {
+    display: none;
   }
 }
 @media (prefers-reduced-motion: reduce) {
