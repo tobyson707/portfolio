@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { sanitizeBooksDocument, type BookCategory, type BookConfig, type BooksDocument } from './bookConfig'
+import { sanitizeBooksDocument, uploadPathname, type BookCategory, type BookConfig, type BooksDocument } from './bookConfig'
 
 /**
  * The owner's saved sketchbook edits and whether this visitor is the owner.
@@ -17,7 +17,18 @@ interface BooksState {
   storage: boolean
   load: () => void
   save: (category: BookCategory, config: BookConfig | null) => Promise<void>
+  /** Store an uploaded WebP; returns its src */
+  upload: (category: BookCategory, file: Blob) => Promise<string>
+  /** Remove an upload that was never saved into a book */
+  discardUpload: (src: string) => Promise<void>
   signOut: () => Promise<void>
+}
+
+async function failure(response: Response, fallback: string): Promise<Error> {
+  // The API answers errors in JSON; anything else (a proxy page, say) gets the plain status
+  const isJson = (response.headers.get('content-type') ?? '').includes('application/json')
+  const body = isJson ? ((await response.json()) as { error?: string }) : null
+  return new Error(body?.error ?? `${fallback} (${response.status})`)
 }
 
 async function readJson(response: Response): Promise<unknown> {
@@ -64,14 +75,27 @@ export const useBooks = create<BooksState>((set, get) => ({
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ category, config }),
     })
-    if (!response.ok) {
-      // The API answers errors in JSON; anything else (a proxy page, say) gets the plain status
-      const isJson = (response.headers.get('content-type') ?? '').includes('application/json')
-      const body = isJson ? ((await response.json()) as { error?: string }) : null
-      throw new Error(body?.error ?? `Save failed (${response.status})`)
-    }
+    if (!response.ok) throw await failure(response, 'Save failed')
     const body = (await response.json()) as { books?: unknown }
     set({ books: sanitizeBooksDocument(body.books) })
+  },
+  upload: async (category, file) => {
+    const response = await fetch(`/api/upload?book=${category}`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'image/webp' },
+      body: file,
+    })
+    if (!response.ok) throw await failure(response, 'Upload failed')
+    const body = (await response.json()) as { src?: string }
+    if (!body.src) throw new Error('Upload failed')
+    return body.src
+  },
+  discardUpload: async (src) => {
+    const pathname = uploadPathname(src)
+    if (!pathname) return
+    const response = await fetch(`/api/upload?f=${encodeURIComponent(pathname)}`, { method: 'DELETE', credentials: 'same-origin' })
+    if (!response.ok) throw await failure(response, 'Delete failed')
   },
   signOut: async () => {
     await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' })

@@ -1,9 +1,10 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { IllustrationImage } from '../data/worksManifest'
 import { getResponsiveImage } from '../utils/responsiveImage'
-import { OPENING_LAYOUTS, sameConfig, type BookCategory, type BookConfig, type OpeningLayout, type PageLayout } from '../sketchbook/bookConfig'
+import { OPENING_LAYOUTS, isUploadSrc, sameConfig, type BookCategory, type BookConfig, type OpeningLayout, type PageLayout, type UploadedPiece } from '../sketchbook/bookConfig'
 import { BOOKS, layoutFromOpenings, orderedImages, piecesOfOpening, resolveBook } from '../sketchbook/layout'
 import { useBooks } from '../sketchbook/useBooks'
+import { titleFromFile, toWebp } from '../sketchbook/toWebp'
 
 /**
  * The owner's sketchbook editor: cover, text, which pieces appear and in what order, and how each opening is laid out.
@@ -45,8 +46,17 @@ export default function SketchbookEditor({
   const save = useBooks((s) => s.save)
   const signOut = useBooks((s) => s.signOut)
   const [tab, setTab] = useState<Tab>('pieces')
-  const [status, setStatus] = useState<{ kind: 'idle' | 'saving' | 'saved' | 'error'; message?: string }>({ kind: 'idle' })
+  const [status, setStatus] = useState<{ kind: 'idle' | 'saving' | 'saved' | 'uploaded' | 'error'; message?: string }>({ kind: 'idle' })
   const [dragSrc, setDragSrc] = useState<string | null>(null)
+  const upload = useBooks((s) => s.upload)
+  const discardUpload = useBooks((s) => s.discardUpload)
+  const [uploading, setUploading] = useState<{ done: number; total: number } | null>(null)
+  const fileInput = useRef<HTMLInputElement>(null)
+  // Uploads finish one by one while the owner may keep editing: always add to the latest draft
+  const latestDraft = useRef(draft)
+  useEffect(() => {
+    latestDraft.current = draft
+  }, [draft])
 
   const base = BOOKS[category]
   const allImages = useMemo(() => orderedImages(category, draft), [category, draft])
@@ -76,6 +86,55 @@ export default function SketchbookEditor({
     update({ hidden: [...next] })
   }
 
+  const savedUploads = useMemo(() => new Set((saved?.uploads ?? []).map((u) => u.src)), [saved])
+
+  // Files that were uploaded but never saved into the book are removed from the store
+  const forget = (srcs: string[]) => {
+    for (const src of srcs) {
+      if (savedUploads.has(src)) continue
+      discardUpload(src).catch((error: unknown) => console.warn('Could not remove an unsaved upload:', src, error))
+    }
+  }
+
+  const onFiles = async (files: File[]) => {
+    if (files.length === 0) return
+    setUploading({ done: 0, total: files.length })
+    setStatus({ kind: 'idle' })
+    const failed: string[] = []
+    let added = 0
+    for (const file of files) {
+      try {
+        const webp = await toWebp(file)
+        const src = await upload(category, webp.blob)
+        const piece: UploadedPiece = { src, title: titleFromFile(file.name), width: webp.width, height: webp.height }
+        const current = latestDraft.current
+        // New pieces go to the front of the book
+        const order = [src, ...orderedImages(category, current).map((image) => image.src)]
+        const next = { ...current, uploads: [...(current.uploads ?? []), piece], order }
+        latestDraft.current = next
+        onChange(next)
+        added += 1
+      } catch (error) {
+        failed.push(error instanceof Error ? error.message : `${file.name} failed`)
+      }
+      setUploading((u) => (u ? { ...u, done: u.done + 1 } : u))
+    }
+    setUploading(null)
+    if (failed.length > 0) setStatus({ kind: 'error', message: failed.join(' ') })
+    else setStatus({ kind: 'uploaded', message: `${added} ${added === 1 ? 'piece' : 'pieces'} added at the front. Save to put ${added === 1 ? 'it' : 'them'} in the book.` })
+  }
+
+  const removeUpload = (src: string) => {
+    if (!window.confirm('Delete this uploaded piece? It leaves the book when you save.')) return
+    update({
+      uploads: (draft.uploads ?? []).filter((u) => u.src !== src),
+      order: draft.order?.filter((s) => s !== src),
+      hidden: draft.hidden?.filter((s) => s !== src),
+      coverImage: draft.coverImage === src ? null : draft.coverImage,
+    })
+    forget([src])
+  }
+
   // Layout edits start from what the book shows now
   const currentLayout = () => {
     const auto = layoutFromOpenings(resolved.openings)
@@ -102,10 +161,11 @@ export default function SketchbookEditor({
     }
   }
   const onReset = async () => {
-    if (!window.confirm(`Reset ${base.title.toLowerCase()} to the built-in book? Your saved edits for it are removed.`)) return
+    if (!window.confirm(`Reset ${base.title.toLowerCase()} to the built-in book? Your saved edits for it, and any pieces you uploaded to it, are removed.`)) return
     setStatus({ kind: 'saving' })
     try {
       await save(category, null)
+      forget((draft.uploads ?? []).map((u) => u.src))
       onChange({})
       setStatus({ kind: 'saved' })
     } catch (error) {
@@ -113,6 +173,7 @@ export default function SketchbookEditor({
     }
   }
   const onDiscard = () => {
+    forget((draft.uploads ?? []).map((u) => u.src))
     onChange(saved ?? {})
     setStatus({ kind: 'idle' })
   }
@@ -191,6 +252,24 @@ export default function SketchbookEditor({
 
         {tab === 'pieces' && (
           <>
+            <div className="sb-editor-upload">
+              <input
+                ref={fileInput}
+                type="file"
+                accept="image/*"
+                multiple
+                hidden
+                onChange={(e) => {
+                  const files = [...(e.target.files ?? [])]
+                  e.target.value = ''
+                  void onFiles(files)
+                }}
+              />
+              <button type="button" className="sb-editor-upload-btn" disabled={!storage || uploading !== null} onClick={() => fileInput.current?.click()}>
+                {uploading ? `Preparing ${Math.min(uploading.done + 1, uploading.total)} of ${uploading.total}…` : '＋ Upload artwork'}
+              </button>
+              <span>Saved as WebP, 200 KB or less</span>
+            </div>
             <p className="sb-editor-help">
               Drag to reorder (or use ‹ ›). The eye hides a piece from the book; ★ puts it on the cover. {allImages.length - hidden.size} of{' '}
               {allImages.length} shown.
@@ -222,6 +301,11 @@ export default function SketchbookEditor({
                   >
                     <img src={thumb(image.src)} alt={shortName(image.src)} draggable={false} loading="lazy" decoding="async" />
                     <span className="sb-piece-num">{i + 1}</span>
+                    {isUploadSrc(image.src) && (
+                      <button type="button" className="sb-piece-delete" aria-label={`Delete ${image.title}`} onClick={() => removeUpload(image.src)}>
+                        ✕
+                      </button>
+                    )}
                     <div className="sb-piece-tools">
                       <button type="button" aria-label="Move earlier" disabled={i === 0} onClick={() => move(image.src, i - 1)}>
                         ‹
@@ -306,17 +390,17 @@ export default function SketchbookEditor({
             ? 'Saving…'
             : status.kind === 'saved'
               ? 'Saved. Visitors see it within a minute.'
-              : status.kind === 'error'
+              : status.kind === 'error' || status.kind === 'uploaded'
                 ? status.message
                 : dirty
                   ? 'Unsaved changes'
                   : 'No changes'}
         </p>
         <div className="sb-editor-actions">
-          <button type="button" className="sb-editor-save" disabled={!dirty || status.kind === 'saving' || !storage} onClick={onSave}>
+          <button type="button" className="sb-editor-save" disabled={!dirty || status.kind === 'saving' || !storage || uploading !== null} onClick={onSave}>
             Save
           </button>
-          <button type="button" disabled={!dirty || status.kind === 'saving'} onClick={onDiscard}>
+          <button type="button" disabled={!dirty || status.kind === 'saving' || uploading !== null} onClick={onDiscard}>
             Discard
           </button>
         </div>

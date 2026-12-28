@@ -11584,3 +11584,67 @@ canvas {
     display: none;
   }
 }
+
+/* Sketchbook editor: uploading artwork */
+.sb-editor-upload {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 12px;
+}
+.sb-editor-upload span {
+  color: #8d8984;
+  font-size: 12px;
+}
+.sb-editor-upload-btn {
+  min-height: 40px;
+  padding: 0 16px;
+  border: 1px dashed rgba(241, 87, 35, 0.6);
+  border-radius: 10px;
+  background: rgba(241, 87, 35, 0.1);
+  color: #f4f1ec;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.sb-editor-upload-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+@media (hover: hover) {
+  .sb-editor-upload-btn:not(:disabled):hover {
+    background: rgba(241, 87, 35, 0.2);
+  }
+}
+.sb-editor-upload-btn:focus-visible {
+  outline: 2px solid #F15723;
+  outline-offset: 2px;
+}
+.sb-piece-delete {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(10, 10, 10, 0.75);
+  color: #f4f1ec;
+  font-size: 12px;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .sb-piece-delete:hover {
+    background: #c42b1c;
+  }
+}
+.sb-piece-delete:focus-visible {
+  outline: 2px solid #F15723;
+}
+.sb-editor-status.is-uploaded {
+  color: #8fd19e;
+}

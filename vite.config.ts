@@ -3,6 +3,10 @@ import react from '@vitejs/plugin-react'
 
 export default defineConfig({
   plugins: [react()],
+  // The WebP encoder finds its .wasm file next to itself; pre-bundling would move it away
+  optimizeDeps: {
+    exclude: ['@jsquash/webp'],
+  },
   server: {
     host: '0.0.0.0',
     port: 3000,

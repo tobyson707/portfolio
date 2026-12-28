@@ -184,9 +184,23 @@ export interface ResolvedBook {
   openings: Opening[]
 }
 
+const CATEGORY_NAMES: Record<BookCategory, IllustrationImage['category']> = { paintings: 'Paintings', sketches: 'Sketches', studies: 'Studies' }
+
+/** The owner's uploads as gallery pieces */
+export function uploadedImages(category: BookCategory, config: BookConfig): IllustrationImage[] {
+  return (config.uploads ?? []).map((u) => ({
+    id: `upload-${u.src}`,
+    src: u.src,
+    title: u.title,
+    category: CATEGORY_NAMES[category],
+    width: u.width,
+    height: u.height,
+  }))
+}
+
 /** Every piece of a book in reading order, hidden ones included (for the editor) */
 export function orderedImages(category: BookCategory, config: BookConfig): IllustrationImage[] {
-  const all = illustrationGallery[category]
+  const all = [...illustrationGallery[category], ...uploadedImages(category, config)]
   const bySrc = new Map(all.map((image) => [image.src, image]))
   const listed = (config.order ?? []).flatMap((src) => {
     const image = bySrc.get(src)

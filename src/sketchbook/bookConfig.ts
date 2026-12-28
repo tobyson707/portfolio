@@ -13,6 +13,38 @@ export const OPENING_LAYOUTS = ['single-single', 'grid-grid', 'single-grid', 'gr
 export type OpeningLayout = (typeof OPENING_LAYOUTS)[number]
 export type PageLayout = 'single' | 'grid'
 
+/** Artwork the owner uploaded from their device: a WebP in the Blob store, served through /api/art */
+export interface UploadedPiece {
+  src: string
+  title: string
+  width: number
+  height: number
+}
+
+/** Uploads are WebP files of at most this many bytes */
+export const MAX_UPLOAD_BYTES = 200_000
+
+const UPLOAD_SRC = /^\/api\/art\?f=(sketchbooks\/uploads\/(?:paintings|sketches|studies)\/[A-Za-z0-9_-]{1,80}\.webp)$/
+
+/** Whether a piece src is one of the owner's uploads */
+export function isUploadSrc(src: string): boolean {
+  return UPLOAD_SRC.test(src)
+}
+
+/** The Blob pathname behind an upload src, or null */
+export function uploadPathname(src: string): string | null {
+  return UPLOAD_SRC.exec(src)?.[1] ?? null
+}
+
+/** Blob pathnames are only ever under the uploads folder */
+export function isUploadPathname(pathname: string): boolean {
+  return UPLOAD_SRC.test(`/api/art?f=${pathname}`)
+}
+
+export function uploadSrc(pathname: string): string {
+  return `/api/art?f=${pathname}`
+}
+
 export interface BookConfig {
   title?: string
   tagline?: string
@@ -30,6 +62,8 @@ export interface BookConfig {
   firstRight?: PageLayout
   /** The openings after the first; pieces beyond these are laid out automatically */
   layout?: OpeningLayout[]
+  /** Pieces uploaded from the owner's device */
+  uploads?: UploadedPiece[]
 }
 
 export type BooksDocument = Partial<Record<BookCategory, BookConfig>>
@@ -71,6 +105,18 @@ export function sanitizeBookConfig(raw: unknown): BookConfig {
     out.layout = r.layout
       .filter((v): v is OpeningLayout => (OPENING_LAYOUTS as readonly string[]).includes(v as string))
       .slice(0, MAX_LIST)
+  }
+  if (Array.isArray(r.uploads)) {
+    const uploads = r.uploads.flatMap((u): UploadedPiece[] => {
+      if (!u || typeof u !== 'object') return []
+      const v = u as Record<string, unknown>
+      const dim = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) && n >= 1 && n <= 10_000 ? Math.round(n) : null)
+      const width = dim(v.width)
+      const height = dim(v.height)
+      if (typeof v.src !== 'string' || !isUploadSrc(v.src) || !width || !height) return []
+      return [{ src: v.src, title: text(v.title, 80) ?? 'Untitled', width, height }]
+    })
+    out.uploads = uploads.slice(0, MAX_LIST)
   }
   return out
 }
