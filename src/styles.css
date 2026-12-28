@@ -10027,7 +10027,34 @@ canvas {
 }
 
 /* Phones and narrow windows: the editor is a sheet over the lower part of the screen */
-@media (max-width: 800px) {
+/* Phones held sideways: the editor stays a side panel, a little wider */
+@media (max-height: 500px) and (orientation: landscape) {
+  :root {
+    --sb-editor-w: min(400px, 46vw);
+  }
+  .sb-editor-head {
+    padding: 10px 16px 8px;
+  }
+  .sb-editor-title {
+    font-size: 15px;
+  }
+  .sb-editor-tabs button {
+    padding: 6px;
+  }
+  .sb-editor-body {
+    padding: 10px 16px;
+  }
+  .sb-editor-foot {
+    padding: 8px 16px;
+  }
+  .sb-editor-status {
+    margin-bottom: 6px;
+  }
+  .sb-editor-meta {
+    margin-top: 6px;
+  }
+}
+@media (max-width: 800px) and (orientation: portrait) {
   :root {
     --sb-editor-w: 100vw;
   }
@@ -10959,6 +10986,14 @@ canvas {
   padding: 0;
   list-style: none;
 }
+.dt-grid > li {
+  min-width: 0;
+}
+.dt-address-current {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .dt-grid--folders {
   grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
 }
@@ -11438,8 +11473,22 @@ canvas {
     justify-content: flex-start;
     padding-left: 6px;
   }
-  .dt-search {
+  .dt-search,
+  .dt-nav-optional {
     display: none;
+  }
+  .dt-addressrow {
+    gap: 6px;
+    padding: 6px 8px;
+  }
+  .dt-address {
+    padding: 0 8px;
+  }
+  .dt-cmd-primary {
+    max-width: 100%;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
   .dt-grid {
     grid-template-columns: repeat(2, 1fr);
@@ -11460,5 +11509,78 @@ canvas {
 @media (prefers-reduced-motion: reduce) {
   .dt-boot-dots i {
     animation: none;
+  }
+}
+
+/* =========================================== short screens (phones held sideways) */
+@media (max-height: 500px) {
+  /* Sketchbook: slimmer header and footer, so the pages stay big */
+  .sketchbook-header.sturvs-header-bar {
+    height: 52px;
+  }
+  .sketchbook-hint,
+  .sketchbook-inspect-hint {
+    display: none;
+  }
+  .sketchbook-footer {
+    bottom: max(env(safe-area-inset-bottom, 0px), 6px);
+    gap: 0;
+  }
+  .sketchbook-dots {
+    height: 32px;
+  }
+
+  /* Illustrations room: books sized by the height, labels kept on screen */
+  .ill-room-header.sturvs-header-bar {
+    height: 52px;
+  }
+  .ill-desk {
+    padding: 52px 24px 0;
+    gap: clamp(20px, 5vw, 60px);
+  }
+  .ill-book {
+    width: min(24vw, 30vh, 220px);
+    gap: 10px;
+  }
+  .ill-book-title {
+    font-size: 12px;
+  }
+  .ill-book-meta {
+    font-size: 11px;
+  }
+  .ill-room-hint {
+    display: none;
+  }
+  .ill-room-foot {
+    padding-bottom: max(10px, env(safe-area-inset-bottom, 0px));
+  }
+}
+/* Sideways phones keep the desk in a row rather than the stacked phone layout */
+@media (max-height: 500px) and (orientation: landscape) and (max-width: 720px) {
+  .ill-desk {
+    flex-direction: row;
+    justify-content: center;
+    overflow: visible;
+  }
+}
+
+/* Designs taskbar: the tray gives way before it can overlap the apps */
+@media (max-width: 1100px) {
+  .dt-tray-lang,
+  .dt-tray-bell {
+    display: none;
+  }
+}
+@media (max-width: 920px) {
+  .dt-tray-icons,
+  .dt-tb-search {
+    display: none;
+  }
+  .dt-taskbar {
+    justify-content: flex-start;
+    padding-left: 6px;
+  }
+  .dt-tray-clock span:last-child {
+    display: none;
   }
 }

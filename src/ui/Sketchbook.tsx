@@ -395,7 +395,9 @@ function Book({
     const showingSpread = s.opened && turned > 0 && turned < leafCount
     // Room for the side arrows on wide screens; phones keep the pages as large as possible
     const fitW = (showingSpread ? PAGE_W * 2 : PAGE_W) * (aspect < 0.9 ? 1.08 : 1.24)
-    const fitH = PAGE_H * 1.42
+    // Short screens (phones held sideways): leave room for the header and the page dots
+    const chrome = size.height < 500 ? 130 : 0
+    const fitH = Math.max(PAGE_H * 1.42, (PAGE_H * 1.04) / Math.max(0.4, (size.height - chrome) / size.height))
     const dist = Math.max(fitH / 2 / Math.tan(halfFov), fitW / 2 / (Math.tan(halfFov) * aspect))
     camDist.current = camDist.current === 0 ? dist : camDist.current + (dist - camDist.current) * k
     cam.position.set(0, 0.02, camDist.current)

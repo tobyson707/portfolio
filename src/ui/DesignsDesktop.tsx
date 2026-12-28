@@ -92,8 +92,9 @@ function windowTitle(win: Pick<WinState, 'id' | 'place'>): string {
   return placeName(win.place)
 }
 
+/** Phones, upright or sideways: File Explorer opens full screen */
 function isNarrow(): boolean {
-  return typeof window !== 'undefined' && window.innerWidth < 720
+  return typeof window !== 'undefined' && (window.innerWidth < 720 || window.innerHeight < 500)
 }
 
 /* ------------------------------------------------------------------- icons */
@@ -279,7 +280,7 @@ function DesktopWindow({
   }
 
   const box = win.maximized
-    ? { left: 0, top: 0, width: '100%', height: `calc(100% - ${TASKBAR_H}px)` }
+    ? { left: 0, top: 0, width: '100%', height: '100%' } // the desktop area already stops at the taskbar
     : { left: win.x, top: win.y, width: win.w, height: win.h }
 
   return (
@@ -344,13 +345,13 @@ function Explorer({
           <button type="button" aria-label="Back" disabled={!canBack} onClick={onBack}>
             <Glyph d={G.back} />
           </button>
-          <button type="button" aria-label="Forward" disabled>
+          <button type="button" aria-label="Forward" disabled className="dt-nav-optional">
             <Glyph d={G.forward} />
           </button>
           <button type="button" aria-label="Up" disabled={place === 'home'} onClick={() => onGo('home')}>
             <Glyph d={G.up} />
           </button>
-          <button type="button" aria-label="Refresh" onClick={() => setQuery('')}>
+          <button type="button" aria-label="Refresh" onClick={() => setQuery('')} className="dt-nav-optional">
             <Glyph d={G.refresh} />
           </button>
         </div>
@@ -365,7 +366,7 @@ function Explorer({
           {place !== 'home' && (
             <>
               <Glyph d={G.chevron} size={12} />
-              <span>{FOLDERS[place].name}</span>
+              <span className="dt-address-current">{FOLDERS[place].name}</span>
             </>
           )}
         </div>
