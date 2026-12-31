@@ -33,7 +33,7 @@ export const PRODUCT_CATALOGUE_PROJECTS: ProductDesignProject[] = [
     description:
       'A cinematic WebGL personal portfolio experience featuring custom real-time Three.js 3D character interactions, GLSL shaders, directional spatial audio, fluid horizontal scroll exhibition storytelling, and pure typography hierarchy.',
     thumbnail: '/products/TOBI XP Portfolio Website/tb 1.webp',
-    websiteUrl: 'https://tobixp.com/',
+    websiteUrl: 'https://v1.tobixp.com/',
     media: [
       {
         id: 'tobixp-v1',
